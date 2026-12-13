@@ -39,6 +39,30 @@ function performance(games, title) {
   const loss = games.reduce((total,g) => total + logLoss(g),0);
   return stats([[title,count],['首选命中',hits],['命中率',count ? pct(hits/count) : '—'],['对数损失 · 越低越好',count ? (loss/count).toFixed(3) : '—']]);
 }
+function competitionPanel(race) {
+  if (!race) return '';
+  const {n, champion, promoted, minimum, nextCheck, gained, lost, threshold} = race;
+  const rows = [2,3].map(version => {
+    const hits = race['hits' + version];
+    const loss = race['loss' + version];
+    const role = champion === 'V' + version ? '正式' : '后台';
+    return `<tr><th scope="row">V${version} · ${role}</th><td>${Number(hits)}</td>
+      <td>${n ? pct(hits/n) : '—'}</td><td>${n ? Number(loss).toFixed(4) : '—'}</td></tr>`;
+  }).join('');
+  const progress = promoted
+    ? `<p>V3 已于 ${escapeText(promoted)} 升级。已锁定的预测保留原版本。</p>`
+    : `<div class="line"><span>已共同复盘 ${Number(n)} 场</span>
+         <b>距下次评估还有 ${Number(nextCheck)-n} 场</b></div>
+       <progress aria-label="共同复盘进度" value="${Number(n)}" max="${Number(nextCheck)}"></progress>
+       <p>满 ${Number(minimum)} 场首次评估，之后每增加 100 场评估一次。V3 的命中率须更高，对数损失须不高于 V2，同时配对精确检验的 p 值须 ≤ ${Number(threshold).toPrecision(3)}（下次门槛）。</p>`;
+  return `<section class="panel race">
+    <h2>模型竞争 · ${escapeText(champion)} 正式预测</h2>
+    <p>只比较两版在赛前同步锁定并已完赛的 ${Number(n)} 场比赛。</p>
+    <table><thead><tr><th>模型</th><th>命中场次</th><th>命中率</th><th>对数损失</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <p>仅 V3 命中 ${Number(gained)} 场 · 仅 V2 命中 ${Number(lost)} 场 · p 值 ${n && race.p != null ? Number(race.p).toPrecision(3) : '—'}</p>
+    ${progress}</section>`;
+}
 function modelDashboard() {
   const liveGames = data.reviews.filter(g => g.live);
   el('metrics').innerHTML = performance(liveGames,'赛前预测已复盘');
@@ -57,12 +81,25 @@ function modelDashboard() {
     '<tr><th scope="row">' + escapeText(row.name) + '</th><td>' + Number(row.n) +
     '</td><td>' + (row.n ? pct(row.accuracy) : '—') + '</td><td>' +
     (row.n ? row.loss.toFixed(3) : '—') + '</td></tr>').join('');
-  pane.innerHTML = '<div class="panel"><h2>当前模型权重</h2><p>已从 ' +
+  pane.innerHTML = competitionPanel(data.competition) + '<div class="panel"><h2>V2 模型权重</h2><p>已从 ' +
     Number(count) + ' 场真实赛前预测中学习' + latest + '</p>' + bars +
     '</div><div class="panel"><h2>历史回测对比</h2>' +
     '<p>命中率衡量首选是否正确。实际赛果的预测概率越高，对数损失越低。</p>' +
     '<table><thead><tr><th>模型</th><th>场次</th><th>命中率</th><th>对数损失</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>';
+}
+function duelTable(game) {
+  if (!game.duel) return '';
+  const rows = ['V2', 'V3'].map(name => {
+    const p = game.duel[name];
+    const first = p.indexOf(Math.max(...p));
+    const status = first === result(game) ? '命中' : '未中';
+    return `<tr><th scope="row">${name}</th>${p.map(value => '<td>'+pct(value)+'</td>').join('')}
+      <td>${labels[first]} · ${status}</td></tr>`;
+  }).join('');
+  return `<h3>两版赛前预测对比</h3>
+    <table><thead><tr><th>模型</th><th>主胜</th><th>平局</th><th>客胜</th><th>首选</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
 }
 function diagnosis(game) {
   const actual = result(game);
@@ -79,7 +116,7 @@ function diagnosis(game) {
   return '<h3>' + (game.live ? '赛前预测复盘' : '历史回测复盘') + '</h3>' +
     '<div class="line"><span>实际赛果 · 赛前概率</span><b>' + labels[actual] + ' · ' + pct(prob) + '</b></div>' +
     '<div class="line"><span>对数损失</span><b>' + logLoss(game).toFixed(3) + '</b></div>' +
-    '<p class="note">' + note + '</p>' +
+    '<p class="note">' + note + '</p>' + duelTable(game) +
     (comparisons ? '<table><thead><tr><th>模型</th><th>首选</th><th>给' +
       labels[actual] + '的概率</th></tr></thead><tbody>' + comparisons + '</tbody></table>' : '');
 }
@@ -178,6 +215,11 @@ async function load(update=false) {
     const response = await fetch(cloud ? './data.json' : '/api/data',{cache:'no-store'});
     if (!response.ok) throw Error('无法读取比赛数据。');
     data = await response.json();
+    if (data.competition) {
+      const title = 'FootballMind ' + data.competition.champion;
+      document.title = title + ' · 五大联赛';
+      document.querySelector('.top strong').lastChild.textContent = ' ' + title;
+    }
     if (cloud) data.fixtures = data.fixtures.filter(upcoming);
     el('updated').textContent = [data.updated && '更新于 '+data.updated,data.status].filter(Boolean).join(' · ');
     render(limit);
