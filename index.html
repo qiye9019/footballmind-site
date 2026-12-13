@@ -2,17 +2,18 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FootballMind · 五大联赛</title>
+<title>FootballMind V2 · 五大联赛</title>
 <link rel="stylesheet" href="./style.css">
 <header><div class="wrap top">
-<strong><i>FM</i> FootballMind</strong>
-<nav id="pages"><button class="active">赛程预测</button><button>历史赛果</button><button>预测复盘</button></nav>
+<strong><i>FM</i> FootballMind V2</strong>
+<nav id="pages"><button class="active">赛程预测</button><button>历史赛果</button><button>预测复盘</button><button>模型表现</button></nav>
 <button id="sync">↻　更新数据</button>
 </div></header>
 <main class="wrap">
 <section class="intro"><h1 id="heading">赛程预测</h1><div id="updated">正在读取数据…</div></section>
 <div id="error" role="alert"></div>
 <div id="metrics"></div>
+<section id="learning" hidden></section>
 <div class="controls"><div id="leagues"><button class="active">全部联赛</button><button>英超</button><button>西甲</button><button>意甲</button><button>德甲</button><button>法甲</button></div>
 <input type="search" id="query" placeholder="搜索球队" aria-label="搜索球队">
 <input type="date" id="date" aria-label="比赛日期"><button id="reset">重置</button></div>

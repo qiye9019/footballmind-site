@@ -4,6 +4,8 @@ const pct = n => (100 * n).toFixed(1) + '%';
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const pick = game => game.p.indexOf(Math.max(...game.p));
 const result = game => game.h > game.a ? 0 : game.h === game.a ? 1 : 2;
+const actualProbability = game => game.actualP ?? game.p[result(game)];
+const logLoss = game => game.loss ?? -Math.log(Math.max(actualProbability(game), 1e-15));
 let data, page = 0, league = '', live = true, limit = 36, visible = [];
 
 function tabs(id, change) {
@@ -34,8 +36,52 @@ function stats(items) {
 function performance(games, title) {
   const count = games.length;
   const hits = games.filter(g => pick(g) === result(g)).length;
-  const loss = games.reduce((total,g) => total - Math.log(Math.max(g.p[result(g)],1e-15)),0);
+  const loss = games.reduce((total,g) => total + logLoss(g),0);
   return stats([[title,count],['首选命中',hits],['命中率',count ? pct(hits/count) : '—'],['对数损失 · 越低越好',count ? (loss/count).toFixed(3) : '—']]);
+}
+function modelDashboard() {
+  const liveGames = data.reviews.filter(g => g.live);
+  el('metrics').innerHTML = performance(liveGames,'赛前预测已复盘');
+  const pane = el('learning');
+  if (!data.learning) {
+    pane.innerHTML = '<div class="empty">当前数据未包含模型权重与学习记录。</div>';
+    return;
+  }
+  const {count, weights, benchmark, updated} = data.learning;
+  const latest = updated ? ' · 最近学习 ' + escapeText(updated) : '';
+  const bars = Object.entries(weights).map(([name, weight]) =>
+    '<div class="weight"><div class="line"><span>' + escapeText(name) +
+    '</span><b>' + pct(weight) + '</b></div><meter min="0" max="1" value="' +
+    Number(weight) + '"></meter></div>').join('');
+  const rows = benchmark.map(row =>
+    '<tr><th scope="row">' + escapeText(row.name) + '</th><td>' + Number(row.n) +
+    '</td><td>' + (row.n ? pct(row.accuracy) : '—') + '</td><td>' +
+    (row.n ? row.loss.toFixed(3) : '—') + '</td></tr>').join('');
+  pane.innerHTML = '<div class="panel"><h2>当前模型权重</h2><p>已从 ' +
+    Number(count) + ' 场真实赛前预测中学习' + latest + '</p>' + bars +
+    '</div><div class="panel"><h2>历史回测对比</h2>' +
+    '<p>命中率衡量首选是否正确。实际赛果的预测概率越高，对数损失越低。</p>' +
+    '<table><thead><tr><th>模型</th><th>场次</th><th>命中率</th><th>对数损失</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>';
+}
+function diagnosis(game) {
+  const actual = result(game);
+  const best = pick(game);
+  const prob = actualProbability(game);
+  const rank = 1 + game.p.filter(p => p > game.p[actual]).length;
+  const gap = (100 * (game.p[best] - game.p[actual])).toFixed(1);
+  const note = best === actual
+    ? '首选命中。其他两种赛果的合计概率为 ' + pct(1 - prob) + '。'
+    : '实际赛果的预测概率排第 ' + rank + '，与首选相差 ' + gap + ' 个百分点。';
+  const comparisons = Object.entries(game.experts || {}).map(([name,p]) =>
+    '<tr><th scope="row">' + escapeText(name) + '</th><td>' +
+    labels[p.indexOf(Math.max(...p))] + '</td><td>' + pct(p[actual]) + '</td></tr>').join('');
+  return '<h3>' + (game.live ? '赛前预测复盘' : '历史回测复盘') + '</h3>' +
+    '<div class="line"><span>实际赛果 · 赛前概率</span><b>' + labels[actual] + ' · ' + pct(prob) + '</b></div>' +
+    '<div class="line"><span>对数损失</span><b>' + logLoss(game).toFixed(3) + '</b></div>' +
+    '<p class="note">' + note + '</p>' +
+    (comparisons ? '<table><thead><tr><th>模型</th><th>首选</th><th>给' +
+      labels[actual] + '的概率</th></tr></thead><tbody>' + comparisons + '</tbody></table>' : '');
 }
 function badge(name) {
   const hue = [...name].reduce((n,c) => (n*31+c.charCodeAt(0))%360,0);
@@ -62,6 +108,13 @@ function render(size=36) {
   if (!data) return;
   limit = size;
   el('types').hidden = page !== 2;
+  el('learning').hidden = page !== 3;
+  document.querySelector('.controls').hidden = el('list').hidden = page === 3;
+  if (page === 3) {
+    el('more').hidden = true;
+    modelDashboard();
+    return;
+  }
   const q = el('query').value.trim().toLowerCase();
   const date = el('date').value;
   const source = [data.fixtures,data.matches,data.reviews][page];
@@ -97,7 +150,8 @@ el('list').onclick = event => {
   const line = (a,b) => '<div class="line"><span>'+escapeText(a)+'</span><b>'+escapeText(b)+'</b></div>';
   const details = el('details');
   details.querySelector('article').innerHTML = '<small>'+escapeText(g.date+' · '+g.league)+'</small>'+teams(g)+distribution(g)+
-    line('模型首选',labels[pick(g)])+(page === 2 ? line('实际结果',labels[result(g)]) : '')+
+    line('模型首选',labels[pick(g)])+line('预测版本',g.version || 'poisson-1')+
+    (page === 2 ? diagnosis(g) : '')+
     (g.xg?.length ? line('模型预计进球 · 主 / 客',g.xg.map(v => v.toFixed(2)).join(' / ')) : '')+
     (g.scores?.length ? '<h3>最可能的比分</h3>'+g.scores.slice(0,5).map(([score,p]) => line(score,pct(p))).join('') : '');
   details.showModal();
@@ -137,8 +191,6 @@ async function load(update=false) {
 }
 el('sync').onclick = () => load(true);
 load();
-setInterval(() => { if (!el("sync").disabled) load(); }, cloud ? 600000 : 60000);
 setInterval(() => {
   if (!document.hidden && !el('sync').disabled && !el('details').open) load();
-setInterval(() => { if (!el("sync").disabled) load(); }, cloud ? 600000 : 60000);
-}, 300000);
+}, cloud ? 600000 : 60000);
