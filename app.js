@@ -1,17 +1,35 @@
 const el = id => document.getElementById(id);
 const labels = ['主胜', '平局', '客胜'];
 const pct = n => (100 * n).toFixed(1) + '%';
-const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const escapeText = text => String(text ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const pick = game => game.p.indexOf(Math.max(...game.p));
 const result = game => game.h > game.a ? 0 : game.h === game.a ? 1 : 2;
 const actualProbability = game => game.actualP ?? game.p[result(game)];
 const logLoss = game => game.loss ?? -Math.log(Math.max(actualProbability(game), 1e-15));
-let data, page = 0, league = '', live = true, limit = 36, visible = [];
+const [JC, FIXTURES, STANDINGS, HISTORY, REVIEW, MODELS] = [0, 1, 2, 3, 4, 5];
+let data, page = JC, league = '', live = true, venue = '', limit = 36, visible = [];
+let official = new Map(), predictions = new Map(), teamStats = new Map();
+const nameOf = key => data.names?.[key] || key;
+const esc = escapeText;
+const line = (a,b) => '<div class="line"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';
+const tag = s => '<span class="tag" data-league="'+esc(s)+'">'+esc(s)+'</span>';
+const stamp = iso => String(iso || '').replace('T',' ').slice(0,16);
+const chinaNow = () => new Date(Date.now()+8*3600000).toISOString().slice(0,19);
+const weekday = day => '周'+'日一二三四五六'[new Date(day+'T12:00:00Z').getUTCDay()];
+const issueCode = day => day.slice(2).replaceAll('-','');
+const officialURL = id => 'https://www.sporttery.cn/jc/zqdz/index.html?showType=3&amp;mid='+encodeURIComponent(id);
 
+function selected(buttons, active) {
+  for (const button of buttons) {
+    button.classList.toggle('active',button === active);
+    button.setAttribute('aria-pressed',button === active);
+  }
+}
 function tabs(id, change) {
   const buttons = [...el(id).querySelectorAll('button')];
+  selected(buttons,buttons[0]);
   buttons.forEach((button,index) => button.onclick = () => {
-    buttons.forEach(item => item.classList.toggle('active',item === button));
+    selected(buttons,button);
     change(index,button.textContent);
     render();
   });
@@ -19,17 +37,27 @@ function tabs(id, change) {
 tabs('pages',(index,title) => {
   page = index;
   el('heading').textContent = title;
-  el('date').value = '';
+  el('date').value = el('query').value = '';
+  el('single').checked = false;
 });
 tabs('leagues',(index,title) => league = index ? title : '');
 tabs('types',index => live = !index);
-el('query').oninput = el('date').onchange = () => render();
+tabs('venues',index => venue = ['', 'home', 'away'][index]);
+el('query').oninput = el('date').onchange = el('single').onchange = () => render();
 el('reset').onclick = () => {
   el('query').value = el('date').value = '';
+  el('single').checked = false;
+  venue = '';
+  selected(el('venues').children,el('venues').firstElementChild);
   el('leagues').firstElementChild.click();
 };
+el('issues').onclick = event => {
+  const button = event.target.closest('button[data-date]');
+  if (!button) return;
+  el('date').value = button.dataset.date;
+  render();
+};
 el('more').onclick = () => render(limit + 36);
-
 function stats(items) {
   return items.map(([label,value]) => '<div class="stat"><small>'+label+'</small><b>'+value+'</b></div>').join('');
 }
@@ -124,9 +152,34 @@ function badge(name) {
   const hue = [...name].reduce((n,c) => (n*31+c.charCodeAt(0))%360,0);
   return '<span class="shield" aria-hidden="true" style="--club:hsl('+hue+' 48% 35%)">'+escapeText(name.slice(0,2).toUpperCase())+'</span>';
 }
-function teams(g) {
-  const team = name => '<b>'+badge(name)+escapeText(name)+'</b>';
-  return '<div class="teams">'+team(g.home)+'<em>'+(g.h == null ? 'VS' : g.h+' : '+g.a)+'</em>'+team(g.away)+'</div>';
+// The issue date groups the ticket. A match can start on the following Beijing day.
+function matchInfo(game) {
+  const row = game.issue ? game : official.get(String(game.officialId));
+  const start = row?.start || game.start || '';
+  const date = start.slice(0,10) || row?.date || game.date;
+  return {game, row, start, date, issue:row?.issue, day:row?.issue || date,
+    home:row?.home || nameOf(game.home), away:row?.away || nameOf(game.away)};
+}
+function actualTime(info, short=false) {
+  const value = info.start ? stamp(info.start) :
+    info.row?.date ? info.date + ' 时间待定' : info.date + ' 原始日期';
+  return short ? value.slice(5) : value;
+}
+function isPregame(m) {
+  return m.game.h == null && (!m.row || m.row.status === '未开赛') && m.start && m.start > chinaNow();
+}
+function place(m,side) {
+  const key = m.row?.[side+'Key'] || m.game[side];
+  return m.row?.[side+'Table'] || teamStats.get(m.game.league)?.get(key);
+}
+function rankText(m,side) {
+  const rank = m.row?.[side+'Rank'] || place(m,side)?.rank;
+  return rank && isPregame(m) ? '<span class="ranking">第 '+Number(rank)+' 名</span>' : '';
+}
+function teams(m) {
+  const team = side => '<b>'+badge(m[side])+esc(m[side])+rankText(m,side)+'</b>';
+  const g = m.game;
+  return '<div class="teams">'+team('home')+'<em>'+(g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a))+'</em>'+team('away')+'</div>';
 }
 function odds(g) {
   return '<div class="line odds">'+g.p.map((v,i) => '<span>'+labels[i]+'<b>'+pct(v)+'</b></span>').join('')+'</div>';
@@ -134,73 +187,250 @@ function odds(g) {
 function distribution(g) {
   return '<div class="bar">'+g.p.map(v => '<span style="flex:'+Number(v)+'"></span>').join('')+'</div>'+odds(g);
 }
-function item(g,i) {
-  const tag = '<div class="tag">'+escapeText(g.league)+'</div>';
-  if (!page) return '<button class="card" data-id="'+i+'"><div class="line">'+tag+'<small>'+escapeText(g.time)+' 英国时间 · 比分分析 ↗</small></div>'+teams(g)+distribution(g)+'</button>';
-  const score = tag+'<span>'+escapeText(g.home)+'</span><b>'+g.h+' : '+g.a+'</b><span>'+escapeText(g.away)+'</span>';
-  if (page === 1) return '<div class="row">'+score+'</div>';
-  return '<button class="row" data-id="'+i+'">'+score+odds(g)+'<b>'+(pick(g) === result(g) ? '命中' : '未中')+'</b></button>';
+function sp(row) {
+  if (row?.sp?.length !== 3) return '';
+  return '<span class="prices">'+row.sp.map((v,i)=>'<span>'+labels[i]+' <b>'+Number(v).toFixed(2)+'</b></span>').join('')+'</span>';
+}
+function item(m,i) {
+  const g = m.game, r = m.row;
+  const link = ' data-id="'+i+'"';
+  const code = r ? esc(r.code)+(r.single===1 ? '<span class="single">单关</span>' : '') : '';
+  const time = actualTime(m,true);
+  if (page===FIXTURES) return '<button class="card"'+link+'><div class="line">'+tag(g.league)+
+    '<small>'+code+' '+esc(time)+' ↗</small></div>'+teams(m)+distribution(g)+'</button>';
+  const score = g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a);
+  const main = '<span class="pair"><span>'+esc(m.home)+rankText(m,'home')+'</span>'+
+    '<b class="score">'+score+'</b><span>'+esc(m.away)+rankText(m,'away')+'</span></span>';
+  const details = page===REVIEW ? odds(g) : page===JC ? sp(r) : '';
+  let state = page===REVIEW ? (pick(g)===result(g) ? '命中' : '未中') : r?.status || '已完成';
+  if (state==='未开赛' && m.start && m.start<=chinaNow()) state='待更新';
+  return '<button class="match"'+link+'>'+
+    '<span class="when">'+tag(g.league)+'<time>'+esc(time)+'</time></span>'+
+    '<span class="num">'+code+'</span>'+main+
+    '<span class="half">'+(r?.ht ? '半场 '+esc(r.ht) : '')+'</span>'+
+    '<span class="market">'+details+'</span>'+
+    '<span class="state '+(state==='未开赛' ? 'scheduled':'')+'">'+esc(state)+'<span aria-hidden="true">›</span></span></button>';
+}
+function venueRecord(v) {
+  return v?.played ? [v.w+'胜',v.d+'平',v.l+'负'].join(' ') : '暂无战绩';
+}
+function teamRecord(v) {
+  return '<table><thead><tr><th>赛场</th><th>场次</th><th>胜 / 平 / 负</th><th>进 / 失</th><th>积分</th></tr></thead><tbody>'+
+    [[v,'全部'],[v.home,'主场'],[v.away,'客场']].filter(([row])=>row).map(([row,title])=>
+    '<tr><th>'+title+'</th><td>'+esc(row.played)+'</td><td>'+[row.w,row.d,row.l].map(esc).join(' / ')+'</td>'+
+    '<td>'+[row.gf,row.ga].map(esc).join(' / ')+'</td><td>'+esc(row.points)+'</td></tr>').join('')+'</tbody></table>';
+}
+function sourceNote(competition) {
+  const meta = data.tableSources?.[competition];
+  if (!meta) return '';
+  return '<small>'+esc(meta.source)+' · '+esc(stamp(meta.updated))+
+    (meta.source==='赛果推算' ? ' · 同分按净胜球、进球数排序' : '')+'</small>';
+}
+function leaders(key, display, row=null, side=null) {
+  const book = data.players;
+  if (!book) return '';
+  const here = row && book.other?.[row.id];
+  const meta = here || book.meta?.[key];
+  const list = here ? here[side] : row && meta?.league!==row.league ? [] : book.teams?.[key];
+  if (!list?.length) return '<p class="caption">'+esc(display)+' · 暂无该赛事球员统计</p>';
+  const current = row && row.start > chinaNow() && row.status==='未开赛' &&
+    (here || (meta?.injuryChecked && String(meta.matchId)===String(row.id) && meta.start===row.start));
+  const flagged = current && !here ? book.availability?.[key] || [] : [];
+  const absences = flagged.filter(p=>p.status && !list.some(member=>member.id===p.id && member.status));
+  return '<h4>'+esc(display)+' · 进攻贡献</h4><table class="players"><thead><tr><th>球员</th><th>出场</th><th>首发</th><th>进球</th><th>助攻</th></tr></thead><tbody>'+
+    list.map(p=>'<tr><th>'+esc(p.name)+(current && p.status ? ' <span class="injury">'+esc(p.status)+'</span>' : '')+
+    '<small>'+esc(p.position || '')+'</small></th>'+[p.played,p.starts,p.goals,p.assists].map(n=>'<td>'+esc(n)+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table>'+(absences.length ? '<p class="injury">其他伤停 · '+absences.map(p=>esc(p.name)+'（'+esc(p.status)+'）').join('、')+'</p>':'')+
+    '<small>'+[meta?.season,book.source,stamp(meta?.updated || book.updated)].filter(Boolean).map(esc).join(' · ')+'</small>';
+}
+function matchup(m) {
+  if (!isPregame(m)) return '';
+  const clubs = ['home','away'].map(side=>place(m,side));
+  const left = clubs[0]?.home, right = clubs[1]?.away;
+  let html = '<h3>本赛季主客场对比</h3>';
+  if (left && right) {
+    const compare = (title,values) => '<div class="compare"><b>'+esc(values[0])+'</b><span>'+title+'</span><b>'+esc(values[1])+'</b></div>';
+    const both = [left,right];
+    html += compare('场地',[m.home+' · 主场',m.away+' · 客场'])+
+      compare('联赛排名',clubs.map(v=>v.rank))+
+      compare('战绩',both.map(venueRecord))+
+      compare('场均积分',both.map(v=>v.played ? (v.points/v.played).toFixed(2) : '—'))+
+      compare('胜率',both.map(v=>v.played ? pct(v.w/v.played) : '—'))+
+      compare('进 / 失球',both.map(v=>[v.gf,v.ga].join(' / ')))+
+      (sourceNote(m.game.league) || '<small>中国体彩网 · 当前赛事排名及战绩</small>');
+  } else {
+    html += '<p class="caption">暂无双方主客场战绩</p>';
+  }
+  html += '<h3>关键球员</h3><small>按进球和助攻之和展示前 3 人，伤停以该场已发布信息为准。</small>';
+  for (const side of ['home','away']) html += leaders(m.row?.[side+'Key'] || m.game[side],m[side],m.row,side);
+  return html+'<p class="caption">排名、战绩和球员数据用于对阵分析。正式预测仍沿用已验证模型。</p>';
+}
+function modelPanel(g, review) {
+  if (!g?.p) return '';
+  return '<h3>'+(review && !g.live ? '历史回测' : '赛前预测')+'</h3>'+distribution(g)+
+    line('模型首选',labels[pick(g)])+line('预测版本',g.version || 'poisson-1')+
+    (review ? diagnosis(g) : '')+
+    (g.xg?.length ? line('模型预计进球 · 主 / 客',g.xg.map(v=>Number(v).toFixed(2)).join(' / ')) : '')+
+    (g.scores?.length ? '<h3>最可能的比分</h3>'+g.scores.slice(0,5).map(([score,p]) => line(score,pct(p))).join('') : '');
+}
+function matchPanel(m) {
+  const r = m.row;
+  const related = m.game.p ? m.game : predictions.get(String(r?.id));
+  const heading = [m.game.league, r?.code, r?.single===1 ? '单关' : '', r?.issue && '编号日 '+issueCode(r.issue)].filter(Boolean).map(esc).join(' · ');
+  const quote = sp(r);
+  return '<small>'+heading+'</small>'+teams(m)+
+    line(m.start ? '北京时间' : '比赛日期',actualTime(m))+
+    (r?.startSource==='历史赛程换算' ? '<small>开球时间由历史赛程换算</small>' : '')+
+    (r?.ht ? line('半场比分',r.ht) : '')+
+    (quote ? '<h3>竞彩胜平负 · 固定奖金</h3>'+quote+
+      (r.spUpdated ? '<small>报价时间 '+esc(stamp(r.spUpdated))+'</small>' : '') : '')+
+    (r ? '<a class="official" href="'+officialURL(r.id)+'" target="_blank" rel="noopener noreferrer">中国体彩网 · 赛事详情 ↗</a>' : '')+
+    matchup(m)+modelPanel(related,page===REVIEW || related?.h!=null);
+}
+function standings(q) {
+  const tables = Object.entries(data.tables || {}).filter(([name])=>!league || league===name);
+  visible = [];
+  const rendered = tables.map(([name,rows])=>{
+    const list = rows.map(v=>({team:v.team,stats:venue ? v[venue] : v,overall:v})).filter(t=>t.stats);
+    if (venue) list.sort(({stats:a},{stats:b})=>b.points-a.points || (b.gf-b.ga)-(a.gf-a.ga) || b.gf-a.gf);
+    const body = list.map(({team,stats,overall},i)=>{
+      const display = nameOf(team);
+      if (q && ![display,team,...(data.players?.teams?.[team] || []).map(p=>p.name)].join(' ').toLowerCase().includes(q)) return '';
+      const n = visible.push({display,team,overall,name})-1;
+      const rank = venue ? i+1 : overall.rank;
+      return '<tr><td><b>'+esc(rank)+'</b></td><th scope="row"><button data-id="'+n+'">'+esc(display)+' ›</button></th>'+
+        [stats.played,stats.w,stats.d,stats.l,stats.gf+' / '+stats.ga,stats.gf-stats.ga,stats.points].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';
+    }).join('');
+    return body ? '<h3>'+tag(name)+' '+sourceNote(name)+'</h3><div class="table standings"><table><thead><tr>'+
+      ['名次','球队','场','胜','平','负','进 / 失','净胜','积分'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>' : '';
+  });
+  el('list').innerHTML = rendered.join('') || '<div class="empty">暂无匹配的球队</div>';
+}
+function clubPanel(v) {
+  return '<small>'+esc(v.name)+' · 总榜第 '+esc(v.overall.rank)+' 名</small><h2>'+esc(v.display)+'</h2>'+
+    teamRecord(v.overall)+sourceNote(v.name)+leaders(v.team,v.display);
+}
+function dayBar(rows,date,today) {
+  const days = [...new Set(rows.filter(r=>!r.archive).map(r=>r.issue))].sort();
+  const past = days.filter(d=>d<today).reverse();
+  const actual = [past[0],days.find(d=>d===today),...days.filter(d=>d>today),...past.slice(1)].filter(Boolean);
+  const choices = [['','近期全部'],...actual.map(d=>[d,(d===today ? '今天' : weekday(d))+' '+d.slice(5)])];
+  const keepScroll = el('issues').scrollLeft;
+  el('issues').innerHTML = choices.map(([d,name])=>'<button data-date="'+esc(d)+'" aria-pressed="'+(d===date)+'" class="'+
+    (d===date ? 'active':'')+'">'+esc(name)+'</button>').join('');
+  el('issues').scrollLeft = keepScroll;
+}
+function sectionTitle(m,total) {
+  const day = m.day;
+  const label = m.issue ? '编号日期 '+issueCode(day) : m.start ? '北京时间' : '原始日期';
+  return '<h3 class="group"><span>'+esc(weekday(day)+' '+day)+'</span><small>'+esc(label)+'</small><small>共 '+total+' 场</small></h3>';
 }
 function render(size=36) {
   if (!data) return;
   limit = size;
-  el('types').hidden = page !== 2;
-  el('learning').hidden = page !== 3;
-  document.querySelector('.controls').hidden = el('list').hidden = page === 3;
-  if (page === 3) {
-    el('more').hidden = true;
-    modelDashboard();
-    return;
-  }
+  const jc = page===JC, model = page===MODELS, board = page===STANDINGS;
+  const book = data.official || {};
+  el('updated').textContent = jc ? ['中国体彩网',book.live || (book.updated && '同步于 '+stamp(book.updated)),'北京时间'].filter(Boolean).join(' · ') :
+    [data.updated && '更新于 '+data.updated,data.status].filter(Boolean).join(' · ');
+  el('warning').textContent = jc ? book.warning || '' : '';
+  el('types').hidden = page!==REVIEW;
+  el('learning').hidden = !model;
+  el('metrics').hidden = board || jc;
+  el('venues').hidden = !board;
+  el('issues').hidden = !jc;
+  el('dateLabel').hidden = el('onlySingle').hidden = board;
+  el('dateLabel').firstElementChild.textContent = jc ? '编号日' : '日期';
+  el('date').setAttribute('aria-label',jc ? '竞彩编号日期' : '竞彩编号日或非竞彩开球日期');
+  el('query').placeholder = board ? '球队 / 球员' : '搜索球队';
+  el('query').setAttribute('aria-label',board ? '搜索球队或球员' : '搜索球队或场次');
+  document.querySelector('.controls').hidden = el('list').hidden = model;
+  el('more').hidden = true;
+  el('context').textContent = '';
+  if (model) return modelDashboard();
   const q = el('query').value.trim().toLowerCase();
-  const date = el('date').value;
-  const source = [data.fixtures,data.matches,data.reviews][page];
-  const games = source.filter(g => (!league || g.league === league) &&
-    (!date || date === g.date) && (page !== 2 || Boolean(g.live) === live) &&
-    (g.home+' '+g.away).toLowerCase().includes(q));
-  games.sort((a,b) => (page ? -1 : 1)*a.date.localeCompare(b.date));
-  const backtest = data.reviews.filter(g => !g.live);
-  const hits = backtest.filter(g => pick(g) === result(g)).length;
-  if (page === 0) {
-    el('metrics').innerHTML = stats([['当前赛程',games.length],['全部历史赛果',data.matches.length.toLocaleString()],['全联赛回测命中率',backtest.length ? pct(hits/backtest.length) : '—'],['已复盘赛前预测',data.reviews.length-backtest.length]]);
-  } else if (page === 1) {
-    el('metrics').innerHTML = stats([['已完赛',games.length],...labels.map((label,i) => [label,games.filter(g => result(g)===i).length])]);
-  } else {
-    el('metrics').innerHTML = performance(games,live ? '赛前记录' : '历史回测');
+  if (board) {
+    el('context').textContent = venue ? '按场地积分、净胜球和进球数排序 · 点球队查看球员' : '排名随完赛数据更新 · 点球队查看主客场战绩和关键球员';
+    return standings(q);
   }
-  visible = games.slice(0,limit);
-  el('more').hidden = games.length <= limit;
-  const groups = new Map();
-  visible.forEach((g,i) => {
-    if (!groups.has(g.date)) groups.set(g.date,[]);
-    groups.get(g.date).push(item(g,i));
+  const date = el('date').value;
+  const single = el('single').checked;
+  const today = chinaNow().slice(0,10);
+  const source = jc ? book.rows || [] : page===HISTORY ? data.matches : page===REVIEW ? data.reviews : data.fixtures;
+  const games = [];
+  for (const g of source) {
+    if ((league && g.league!==league) || (jc && g.archive && !date && !q) || (page===REVIEW && Boolean(g.live)!==live)) continue;
+    const m = matchInfo(g);
+    if ((date && date!==m.day) || (single && m.row?.single!==1)) continue;
+    if (q && ![m.home,m.away,g.home,g.away,m.row?.homeKey,m.row?.awayKey,m.row?.code,m.row?.id,
+      m.row?.league,m.issue && issueCode(m.issue)].join(' ').toLowerCase().includes(q)) continue;
+    games.push(m);
+  }
+  const asc = page===FIXTURES;
+  games.sort((a,b)=>{
+    if (a.day!==b.day) {
+      if (jc && (a.day>=today)!==(b.day>=today)) return a.day>=today ? -1 : 1;
+      return (asc || (jc && a.day>=today) ? 1 : -1)*a.day.localeCompare(b.day);
+    }
+    if (!!a.issue!==!!b.issue) return a.issue ? -1 : 1;
+    if (a.issue) return String(a.row.code).localeCompare(String(b.row.code),'zh-CN',{numeric:true});
+    return a.start.localeCompare(b.start);
   });
-  const empty = page === 2 && live && !data.reviews.some(g => g.live)
+  if (jc) {
+    dayBar(source,date,today);
+    el('context').textContent = '按编号日分组，开球用北京时间。'+
+      (games.some(m=>m.row.archive) ? '早期归档仅含五大联赛。' : '点比赛看详情。');
+  } else {
+    el('context').textContent = '竞彩按编号日分组，其余按北京时间分组。无开球时间时保留原始日期。';
+    if (page===FIXTURES) {
+      const backtest = data.reviews.filter(g=>!g.live);
+      const hits = backtest.filter(g=>pick(g)===result(g)).length;
+      el('metrics').innerHTML = stats([['当前赛程',games.length],['全部历史赛果',data.matches.length.toLocaleString()],['全联赛回测命中率',backtest.length ? pct(hits/backtest.length) : '—'],['已复盘赛前预测',data.reviews.length-backtest.length]]);
+    } else if (page===HISTORY) {
+      el('metrics').innerHTML = stats([['已完赛',games.length],...labels.map((label,i)=>[label,games.filter(m=>result(m.game)===i).length])]);
+    } else el('metrics').innerHTML = performance(games.map(m=>m.game),live ? '赛前记录' : '历史回测');
+  }
+  const key = m => m.day + (m.issue ? 'issue' : m.start ? 'start' : 'original');
+  let end = Math.min(size,games.length);
+  while (end && end<games.length && key(games[end-1])===key(games[end])) end++;
+  visible = games.slice(0,end);
+  el('more').hidden = games.length<=end;
+  const groups = new Map();
+  visible.forEach((m,i)=>{
+    const k = key(m);
+    if (!groups.has(k)) groups.set(k,{m,items:[]});
+    groups.get(k).items.push(item(m,i));
+  });
+  const empty = page===REVIEW && live && !data.reviews.some(g=>g.live)
     ? '赛前预测将在赛果同步后自动复盘。可切换到「历史回测」查看模型表现。'
-    : q || league || date ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
-  el('list').innerHTML = [...groups].map(([day,items]) => '<h3>'+escapeText(day)+'<small>'+new Date(day+'T12:00').toLocaleDateString('zh-CN',{weekday:'long'})+'</small></h3><div class="'+(page ? 'table':'grid')+'">'+items.join('')+'</div>').join('') || '<div class="empty">'+empty+'</div>';
+    : q || league || date || single ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
+  const style = asc ? 'grid' : 'table '+(page===REVIEW ? 'reviews' : page===HISTORY ? 'results' : 'schedule');
+  el('list').innerHTML = [...groups.values()].map(({m,items})=>sectionTitle(m,items.length)+'<div class="'+style+'">'+items.join('')+'</div>').join('') ||
+    '<div class="empty">'+empty+'</div>';
 }
 el('list').onclick = event => {
   const button = event.target.closest('[data-id]');
   if (!button) return;
-  const g = visible[button.dataset.id];
-  const line = (a,b) => '<div class="line"><span>'+escapeText(a)+'</span><b>'+escapeText(b)+'</b></div>';
+  const item = visible[button.dataset.id];
   const details = el('details');
-  details.querySelector('article').innerHTML = '<small>'+escapeText(g.date+' · '+g.league)+'</small>'+teams(g)+distribution(g)+
-    line('模型首选',labels[pick(g)])+line('预测版本',g.version || 'poisson-1')+
-    (page === 2 ? diagnosis(g) : '')+
-    (g.xg?.length ? line('模型预计进球 · 主 / 客',g.xg.map(v => v.toFixed(2)).join(' / ')) : '')+
-    (g.scores?.length ? '<h3>最可能的比分</h3>'+g.scores.slice(0,5).map(([score,p]) => line(score,pct(p))).join('') : '');
+  details.querySelector('article').innerHTML = page===STANDINGS ? clubPanel(item) : matchPanel(item);
   details.showModal();
+  details.scrollTop = 0;
+};
+el('details').onclick = event => {
+  const modal = event.currentTarget;
+  if (event.target===modal) {
+    const box = modal.getBoundingClientRect();
+    if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) modal.close();
+  }
 };
 const cloud = !['127.0.0.1','localhost'].includes(location.hostname) || location.port !== '8765';
-const syncLabel = cloud ? '↻　刷新页面数据' : '↻　更新数据';
-function upcoming(game) {
-  const london = new Intl.DateTimeFormat('sv-SE', {
-    timeZone:'Europe/London', year:'numeric', month:'2-digit', day:'2-digit',
-    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
-  });
-  return game.date + ' ' + game.time > london.format(new Date());
+const syncLabel = cloud ? '↻ 刷新数据' : '↻ 更新数据';
+function indexData() {
+  official = new Map((data.official?.rows || []).map(r=>[String(r.id),r]));
+  const now = chinaNow();
+  data.fixtures = data.fixtures.filter(g=>!g.start || g.start>now);
+  predictions = new Map([...data.fixtures,...data.reviews.filter(r=>r.live)].filter(g=>g.officialId).map(g=>[String(g.officialId),g]));
+  teamStats = new Map(Object.entries(data.tables || {}).map(([lg,list])=>[lg,new Map(list.map(v=>[v.team,v]))]));
 }
 async function load(update=false) {
   const button = el('sync');
@@ -220,9 +450,15 @@ async function load(update=false) {
       document.title = title + ' · 五大联赛';
       document.querySelector('.top strong').lastChild.textContent = ' ' + title;
     }
-    if (cloud) data.fixtures = data.fixtures.filter(upcoming);
-    el('updated').textContent = [data.updated && '更新于 '+data.updated,data.status].filter(Boolean).join(' · ');
+    indexData();
     render(limit);
+    const snapshot = data;
+    window.refreshSporttery?.(data,()=>{
+      if (snapshot!==data) return;
+      indexData();
+      if (!el('details').open) render(limit);
+      else el('details').addEventListener('close',()=>render(limit),{once:true});
+    });
   } catch (err) {
     if (!data) el('updated').textContent = '';
     el('error').textContent = err.message;
@@ -232,6 +468,15 @@ async function load(update=false) {
   }
 }
 el('sync').onclick = () => load(true);
+// Shared links keep the lottery issue independent of the viewer’s time zone.
+function initialView() {
+  const params = new URLSearchParams(location.search);
+  const index = ['schedule','fixtures','standings','history','review','models'].indexOf(params.get('view'));
+  if (index>0) el('pages').children[index].click();
+  const issue = params.get('issue') || '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(issue)) el('date').value = issue;
+}
+initialView();
 load();
 setInterval(() => {
   if (!document.hidden && !el('sync').disabled && !el('details').open) load();

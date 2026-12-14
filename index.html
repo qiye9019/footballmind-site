@@ -1,27 +1,44 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FootballMind V2 · 五大联赛</title>
-<link rel="stylesheet" href="./style.css">
+<meta name="theme-color" content="#102820">
+<title>FootballMind · 竞彩赛程与五大联赛</title>
+<link rel="stylesheet" href="./style.css?v=43">
+</head>
+<body>
 <header><div class="wrap top">
 <strong><i>FM</i> FootballMind V2</strong>
-<nav id="pages"><button class="active">赛程预测</button><button>历史赛果</button><button>预测复盘</button><button>模型表现</button></nav>
-<button id="sync">↻　更新数据</button>
+<nav id="pages" aria-label="页面">
+  <button class="active">竞彩赛程</button><button>赛程预测</button><button>联赛排名</button>
+  <button>历史赛果</button><button>预测复盘</button><button>模型表现</button>
+</nav>
+<button id="sync">刷新数据</button>
 </div></header>
 <main class="wrap">
-<section class="intro"><h1 id="heading">赛程预测</h1><div id="updated">正在读取数据…</div></section>
+<section class="intro"><h1 id="heading">竞彩赛程</h1><div id="updated" role="status">正在读取数据…</div></section>
 <div id="error" role="alert"></div>
-<div id="metrics"></div>
+<div id="warning" role="status"></div>
+<div id="metrics" hidden></div>
 <section id="learning" hidden></section>
-<div class="controls"><div id="leagues"><button class="active">全部联赛</button><button>英超</button><button>西甲</button><button>意甲</button><button>德甲</button><button>法甲</button></div>
-<input type="search" id="query" placeholder="搜索球队" aria-label="搜索球队">
-<input type="date" id="date" aria-label="比赛日期"><button id="reset">重置</button></div>
+<div class="controls">
+  <div id="leagues" aria-label="联赛"><button class="active">全部联赛</button><button>英超</button><button>西甲</button><button>意甲</button><button>德甲</button><button>法甲</button></div>
+  <label id="onlySingle"><input id="single" type="checkbox">只看单关</label>
+  <input type="search" id="query" placeholder="球队 / 场次" aria-label="搜索球队或场次">
+  <label id="dateLabel"><span>编号日</span><input type="date" id="date" aria-label="竞彩编号日期"></label>
+  <button id="reset">重置</button>
+</div>
+<div id="issues" aria-label="按编号日查看比赛"></div>
 <div id="types" hidden><button class="active">赛前记录</button><button>历史回测</button></div>
+<div id="venues" hidden><button class="active">总榜</button><button>主场榜</button><button>客场榜</button></div>
+<div id="context"></div>
 <section id="list"></section>
 <button id="more" hidden>加载更多 ↓</button>
-<footer>比赛日期按当地时间显示 · 概率经四舍五入，合计可能略有偏差</footer>
+<footer>开球时间均为北京时间 · 统计数据仅供参考 · 预测概率经四舍五入</footer>
 </main>
-<dialog id="details"><form method="dialog"><button aria-label="关闭">×</button></form><article></article></dialog>
-<script src="./app.js"></script>
+<dialog id="details" aria-label="数据详情"><form method="dialog"><button aria-label="关闭">×</button></form><article></article></dialog>
+<script src="./realtime43.js?v=43"></script>
+<script src="./app.js?v=43"></script>
+</body>
 </html>

@@ -6,18 +6,18 @@ button{cursor:pointer;padding:8px 14px;font-weight:600;border-radius:9px}
 button:hover{background:#e6ede4}
 .wrap{max-width:1190px;width:92%;margin:auto}
 header{background:#102820;color:white}
-.top,.intro,.controls,.row,.line,.top strong{display:flex;align-items:center}
-.top{gap:5%;height:78px}
+.top,.intro,.controls,.line,.top strong{display:flex;align-items:center}
+.top{gap:3%;height:72px}
 .top strong{font-size:22px;letter-spacing:-1px;gap:10px}
 i{background:var(--lime);color:var(--ink);font:bold italic 17px/36px Arial;text-align:center;width:39px;border-radius:11px 4px}
-nav{display:flex;height:100%;gap:14px}
+nav{display:flex;height:100%;gap:1px}
 nav button{color:#b8c8be;border-radius:0;border-bottom:3px solid transparent}
 nav .active{color:var(--lime);border-color:var(--lime)}
 header button:hover{background:#264438}
 #sync{margin-left:auto;background:var(--lime);color:#122f25}
 #sync:disabled{opacity:.6}
 .intro,.line{justify-content:space-between;gap:12px}
-.intro{margin:38px 0 24px}
+.intro{margin:28px 0 20px}
 h1,h2,h3{margin:0}
 h1{font-size:30px;letter-spacing:-1px}
 #updated,small,footer,.caption{color:var(--muted);font-size:13px}
@@ -39,7 +39,7 @@ h3 small{font-weight:400;margin-left:12px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .card,.empty,.table{background:white;border:1px solid var(--line);border-radius:15px}
 .card{padding:20px;text-align:left;font-weight:400;min-width:0}
-.card:hover,.row[data-id]:hover{background:white;border-color:#6eaa85;box-shadow:0 4px 16px #173d300d}
+.card:hover{background:white;border-color:#6eaa85;box-shadow:0 4px 16px #173d300d}
 .tag{color:var(--green);font-size:12px;font-weight:600}
 .teams{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;text-align:center;align-items:center;margin:18px 0 22px}
 .teams b{font-size:17px;overflow-wrap:anywhere}
@@ -53,16 +53,10 @@ h3 small{font-weight:400;margin-left:12px}
 .odds b{margin-left:4px}
 .empty{text-align:center;padding:48px 14px;color:var(--muted);margin-top:16px}
 .table{overflow:hidden}
-.row{width:100%;gap:10px;text-align:left;padding:14px 20px;border-radius:0;border-bottom:1px solid var(--line);font-weight:500}
-.row:last-child{border:none}
-.row span{flex:1;overflow-wrap:anywhere}
-.row span:first-child{text-align:right}
-.row b{width:62px;text-align:center}
-.row .odds{width:260px}
 #more{display:block;margin:20px auto}
 [hidden]{display:none!important}
 footer{padding:32px 0;text-align:center}
-dialog{width:min(94%,480px);border:none;border-radius:20px;padding:26px;color:inherit}
+dialog{width:min(94%,540px);border:none;border-radius:20px;padding:26px;color:inherit}
 dialog::backdrop{background:#08241bb0}
 form{float:right}
 form button{font-size:24px;line-height:1}
@@ -89,14 +83,7 @@ h1{font-size:25px}
 input{flex:1;padding:6px;width:0}
 button{padding:8px 10px}
 .grid{grid-template-columns:1fr}
-.row{padding:12px;flex-wrap:wrap;gap:6px}
-.row .odds{width:100%;padding-top:6px}
-.row b{width:44px}
-.row .tag{width:100%}
-.row span:first-of-type{text-align:right}
 }
-.row span:first-of-type{text-align:right}
-.row .odds span{white-space:nowrap;text-align:center}
 #learning {
   display:grid;
   grid-template-columns: 2fr 3fr;
@@ -139,4 +126,190 @@ tbody tr:last-child > * { border-bottom:0 }
   .top strong { font-size:17px; gap:6px }
   table { font-size:13px }
   dialog { padding:18px }
+}
+
+/* Official schedule and standings */
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #1c9962;outline-offset:-2px}
+.top,.top button{white-space:nowrap}
+.top strong{flex-shrink:0}
+nav button{padding-inline:11px}
+#updated{font-weight:500}
+#warning:not(:empty){padding:10px 15px;border-radius:10px;background:#f9efd5;color:#825d0d}
+.controls{gap:9px;margin:20px 0 12px}
+#onlySingle,#dateLabel{display:flex;gap:6px;align-items:center;line-height:1.1}
+#onlySingle{cursor:pointer;font-weight:600;margin-right:5px}
+#single{height:16px;width:16px;accent-color:var(--green);margin:0}
+#query{width:145px}
+#dateLabel{border:1px solid var(--line);padding-left:10px;background:white;border-radius:9px;color:var(--muted);font-size:12px}
+#date{width:136px;border:0;color:var(--ink);height:39px;padding:5px;font-size:14px}
+#issues{display:flex;gap:5px;white-space:nowrap;overflow-x:auto;padding:6px 0;scrollbar-width:thin}
+#issues button{font-size:13px;color:var(--muted);padding:7px 13px}
+#issues .active{background:#d6eedc;color:#0e6345}
+#context:not(:empty){font-size:13px;color:var(--muted);margin:12px 0 20px}
+.group{display:flex;align-items:baseline;margin:24px 0 10px;gap:14px;font-size:18px;font-weight:650}
+.group small{margin:0}
+.group small:last-child{margin-left:auto}
+.tag{display:inline-block;background:#576961;border-radius:6px;color:white;font-weight:600;font-size:12px;line-height:1.7;min-width:48px;max-width:100%;padding:1px 5px;text-align:center}
+.tag[data-league=英超]{background:#cf3747}
+.tag[data-league=西甲]{background:#bc550f}
+.tag[data-league=意甲]{background:#1564cc}
+.tag[data-league=法甲]{background:#223695}
+.tag[data-league=德甲]{background:#8f2a93}
+.tag[data-league=葡超]{background:#087f79}
+.tag[data-league=荷乙],.tag[data-league=荷甲]{background:#b56300}
+.tag[data-league=法乙]{background:#435db3}
+.tag[data-league=欧冠]{background:#292871}
+.tag[data-league=欧联],.tag[data-league=欧罗巴]{background:#ba501e}
+.tag[data-league=欧协联]{background:#307945}
+.match{width:100%;display:grid;align-items:center;grid-template-columns:144px 94px minmax(220px,1fr) 85px 258px 87px;gap:8px;padding:20px 22px;min-height:80px;border-bottom:1px solid var(--line);border-radius:0;background:#fff;font-weight:500}
+.match:last-child{border-bottom:0}
+.match:hover,.standings tbody tr:hover{background:#f7fbf8}
+.results .match{grid-template-columns:144px 94px 1fr 85px 87px}
+.results .market{display:none}
+.when,.prices,.state{display:flex;align-items:center;justify-content:space-between}
+.when{gap:8px}
+.when time,.num,.half,.state{color:var(--muted);font-size:13px}
+.when time{white-space:pre-line;line-height:1.45;max-width:85px}
+.num{display:flex;align-items:center;gap:4px;white-space:nowrap;justify-content:center}
+.single{color:#a44710;background:#fff0da;border-radius:4px;display:inline-block;font-size:11px;padding:1px 4px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);align-items:center;gap:8px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.pair>span:first-child{text-align:right}
+.pair>span:last-child{text-align:left}
+.ranking{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
+.score{font-weight:750;font-size:20px;letter-spacing:.02em}
+.state{justify-content:flex-end;gap:14px;white-space:nowrap}
+.state>span{font:20px/1 Arial;color:#87948d}
+.scheduled{color:var(--green);font-weight:600}
+.prices{gap:7px}
+.prices>span{flex:1;white-space:nowrap;color:var(--muted);font-size:12px}
+.prices b{color:var(--ink);font-weight:600;font-size:14px}
+article .prices{margin:8px 0;padding:10px 6px;text-align:center;background:#eff5ef;border-radius:8px}
+.official{display:block;width:fit-content;text-decoration:none;color:var(--green);font-weight:600;margin:12px 0}
+.official:hover{text-decoration:underline}
+form{position:sticky;top:0}
+form button{background:white;color:var(--muted);padding:6px 10px;border:1px solid var(--line);border-radius:50%}
+article .teams{margin-top:38px}
+article h2{margin-top:8px}
+article h4{font-size:15px;margin-bottom:4px}
+article .players{margin-bottom:8px}
+.players small{display:block;font-size:11px;font-weight:400}
+.injury{font-size:12px;color:#b1362b}
+.compare{display:grid;grid-template-columns:1fr auto 1fr;text-align:center;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.compare span{font-size:13px;color:var(--muted)}
+.compare:last-of-type{border:0}
+.compare b{font-size:14px}
+.standings table th,.standings td{text-align:center;padding:8px 4px}
+.standings th:nth-child(2){text-align:left}
+.standings button{padding:6px 0;text-align:left;max-width:100%;color:var(--green)}
+.standings td:last-child{font-weight:700}
+.standings thead{background:#e9efe7}
+.standings tr:nth-child(-n+3) td:first-child{color:var(--green)}
+@media(max-width:1160px){
+  #leagues{width:100%;overflow:auto}
+  #onlySingle{margin-right:auto}
+  nav button{padding-inline:7px}
+  .match,.results .match{grid-template-columns:87px 74px minmax(200px,1fr) 75px 232px 78px;padding:16px 14px}
+  .results .match{grid-template-columns:87px 74px 1fr 75px 78px}
+  .when{flex-direction:column;gap:4px}
+  .num{flex-direction:column}
+  .prices{gap:3px}
+  .pair{gap:4px}
+}
+@media(max-width:1030px){
+  .top{height:auto;flex-wrap:wrap;padding-top:12px;gap:10px}
+  nav{width:100%;order:3;justify-content:space-between}
+  nav button{padding:10px 7px}
+  .match{grid-template-columns:77px 62px minmax(180px,1fr) 233px 75px}
+  .match .half{display:none}
+  .results .half{display:inline}
+  .schedule .half:not(:empty){display:block;grid-area:2/3}
+  .schedule .market,.schedule .state,.schedule .when,.schedule .num{grid-row:1/3}
+  .schedule .when{grid-column:1}
+  .schedule .num{grid-column:2}
+  .schedule .market{grid-column:4}
+  .schedule .state{grid-column:5}
+}
+@media(max-width:780px){
+  nav{overflow-x:auto;justify-content:flex-start;gap:10px;scrollbar-width:none}
+  nav button{padding:10px 3px;flex-shrink:0}
+  .controls{gap:8px}
+  #leagues{margin-bottom:0}
+  #date{flex:auto}
+  #query{flex:1;min-width:0}
+  #issues{scrollbar-width:none}
+  .match,.results .match{grid-template-columns:64px minmax(0,1fr) 64px;grid-template-rows:auto auto auto auto;gap:4px 6px;padding:14px 10px}
+  .match .when,.schedule .when{grid-area:1/1/5/2}
+  .match .num,.schedule .num{grid-area:1/2;flex-direction:row}
+  .match .pair{grid-area:2/2}
+  .match .state,.schedule .state{grid-area:1/3/5/4;gap:5px;justify-content:center}
+  .match .half,.schedule .half:not(:empty){grid-area:3/2;display:block}
+  .match .market,.schedule .market{grid-area:4/2}
+  .match .market:empty,.match .half:empty,.match .num:empty{display:none}
+  .pair{font-size:15px;grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr);gap:4px}
+  .score{font-size:17px}
+  .prices,.match .odds{max-width:270px;margin:auto}
+  .prices b,.match .odds{font-size:12px}
+  .num,.state,.when time,.half{font-size:12px}
+  .when time{max-width:54px}
+  .state{flex-direction:column}
+  .state>span{transform:rotate(90deg);font-size:16px}
+  .when .tag{min-width:44px}
+  .group{font-size:16px;gap:10px}
+  .group small{font-size:12px}
+}
+@media(max-width:570px){
+  .wrap{width:94%}
+  .top{gap:6px}
+  .intro{margin:18px 0 12px}
+  .intro h1{font-size:22px}
+  #updated{font-size:12px}
+  #onlySingle{order:2;margin-right:0;font-size:12px}
+  #issues{gap:3px}
+  #issues button{font-size:12px;padding:7px 10px}
+  #context:not(:empty){font-size:12px;margin:8px 0}
+  .controls{gap:5px;justify-content:space-between;margin:12px 0 6px}
+  .controls button{font-size:13px;padding:8px 9px}
+  #dateLabel{padding-left:6px;gap:3px}
+  #date{height:34px;width:113px;min-width:0;padding:1px;font-size:13px}
+  #query{width:0;font-size:13px;padding:5px 8px;height:36px}
+  #reset{order:3;padding-inline:0}
+  #single{width:14px;height:14px}
+  .group{font-size:15px;gap:8px;margin-top:16px}
+  .group small{font-size:11px}
+  .match,.results .match{grid-template-columns:52px minmax(0,1fr) 44px;padding-inline:7px;gap:4px 3px}
+  .prices>span,.ranking{font-size:11px}
+  .match .odds b{margin-left:2px}
+  .match .odds{font-size:11px;gap:1px}
+  .when{gap:5px}
+  .standings table{font-size:12px}
+  .standings table th,.standings td{padding:7px 3px}
+  .standings th:nth-child(2){width:24%}
+  .standings table th:nth-child(7),.standings td:nth-child(7){display:none}
+  .compare{gap:6px}
+  .compare b{font-size:12px}
+  h3 small{display:inline-block;font-size:12px}
+}
+@media(max-width:370px){
+  #dateLabel span{display:none}
+  #query{padding-inline:5px}
+  .pair{font-size:14px;grid-template-columns:minmax(0,1fr) 38px minmax(0,1fr)}
+  .score{font-size:15px}
+  .match .odds{flex-wrap:wrap}
+  .group{gap:5px}
+  .prices>span{font-size:10px}
+}
+@media(max-width:780px){
+  nav{gap:0;justify-content:space-between}
+  nav button{padding:11px 1px;font-size:clamp(12px,3.4vw,14px)}
+  #issues{scroll-snap-type:x proximity}
+  #issues button{scroll-snap-align:start}
+}
+@media(max-width:440px){
+  #issues button{flex:0 0 calc(25% - 3px);padding-inline:0}
+  #dateLabel span{display:none}
+  #date{width:113px}
+}
+@media(max-width:352px){
+  nav button{padding-inline:0}
+  #issues button{font-size:11px}
 }
