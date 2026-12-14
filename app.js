@@ -332,7 +332,8 @@ function render(size=36) {
   const book = data.official || {};
   el('updated').textContent = jc ? ['中国体彩网',book.live || (book.updated && '同步于 '+stamp(book.updated)),'北京时间'].filter(Boolean).join(' · ') :
     [data.updated && '更新于 '+data.updated,data.status].filter(Boolean).join(' · ');
-  el('warning').textContent = jc ? book.warning || '' : '';
+  el('warning').textContent = jc && book.warning ?
+    '云端未更新'+book.warning+'，保留最近记录'+(book.updated ? ' · 体彩快照 '+stamp(book.updated) : '') : '';
   el('types').hidden = page!==REVIEW;
   el('learning').hidden = !model;
   el('metrics').hidden = board || jc;
