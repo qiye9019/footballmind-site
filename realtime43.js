@@ -79,9 +79,11 @@
           br.d===+b.sDrawMatchCnt && br.l===+b.sLossGoalMatchCnt)
         entries.set('Brighton',{...br,rank:+b.ranking});
     }
+    let failures = 0;
     async function worker() {
-      while (queue.length) {
+      while (queue.length && failures < 3) {
         const r=queue.shift(), d=await get('uniform/football/getMatchTablesV2.qry?gmMatchId='+r.id);
+        if (!d) {failures++;continue;}
         if (d?.leagueShortName!==r.league || d.seasonName!==year+'/'+(year+1)) continue;
         for (const s of sides) {
           const t=d[s+'Tables'], team=r[s+'Key'];
@@ -108,7 +110,7 @@
       const now=bj(), from=bj(-2*86400000).slice(0,10);
       const [schedule,odds,scores]=await Promise.all([
         get('uniform/football/getMatchListV1.qry?clientCode=3001'),
-        get('jc/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had'),
+        get('uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had'),
         get('uniform/football/getUniformMatchResultV1.qry?matchBeginDate='+from+'&matchEndDate='+now.slice(0,10)+
             '&leagueId=&pageSize=100&pageNo=1&isFix=0&matchPage=1&pcOrWap=1')]);
       if (!schedule && !odds && !scores) {
@@ -133,7 +135,12 @@
         const r=book.get(g.officialId);
         return !r || (r.h==null && r.status==='未开赛' && r.start===g.start);
       });
-      data.official.live=(schedule && odds && scores ? '官网核对 ' : '官网部分核对 ')+now.slice(11,16);
+      const checked = [];
+      if (schedule?.matchInfoList) checked.push('赛程');
+      if (odds?.matchInfoList) checked.push('固定奖金');
+      if (scores?.matchResult && Number(scores.pages)<=1) checked.push('赛果');
+      data.official.confirmed=checked;
+      data.official.live=(checked.length===3 ? '官网核对 ' : '已核对'+checked.join('、')+' ')+now.slice(11,16);
       notify();
       await updateTables(data,changed);
       notify();

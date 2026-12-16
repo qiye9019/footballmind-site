@@ -173,7 +173,7 @@ function place(m,side) {
   return m.row?.[side+'Table'] || teamStats.get(m.game.league)?.get(key);
 }
 function rankText(m,side) {
-  const rank = m.row?.[side+'Rank'] || place(m,side)?.rank;
+  const rank = place(m,side)?.rank || m.row?.[side+'Rank'];
   return rank && isPregame(m) ? '<span class="ranking">第 '+Number(rank)+' 名</span>' : '';
 }
 function teams(m) {
@@ -198,12 +198,15 @@ function item(m,i) {
   const time = actualTime(m,true);
   if (page===FIXTURES) return '<button class="card"'+link+'><div class="line">'+tag(g.league)+
     '<small>'+code+' '+esc(time)+' ↗</small></div>'+teams(m)+distribution(g)+'</button>';
-  const score = g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a);
+  const unconfirmed = r && r.h==null && data.provisional?.[r.id];
+  const score = unconfirmed ? Number(unconfirmed.h)+' : '+Number(unconfirmed.a) :
+    (g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a));
   const main = '<span class="pair"><span>'+esc(m.home)+rankText(m,'home')+'</span>'+
     '<b class="score">'+score+'</b><span>'+esc(m.away)+rankText(m,'away')+'</span></span>';
   const details = page===REVIEW ? odds(g) : page===JC ? sp(r) : '';
   let state = page===REVIEW ? (pick(g)===result(g) ? '命中' : '未中') : r?.status || '已完成';
   if (state==='未开赛' && m.start && m.start<=chinaNow()) state='待更新';
+  if (unconfirmed && page!==REVIEW) state='待体彩确认';
   return '<button class="match"'+link+'>'+
     '<span class="when">'+tag(g.league)+'<time>'+esc(time)+'</time></span>'+
     '<span class="num">'+code+'</span>'+main+
@@ -233,7 +236,8 @@ function leaders(key, display, row=null, side=null) {
   const meta = here || book.meta?.[key];
   const list = here ? here[side] : row && meta?.league!==row.league ? [] : book.teams?.[key];
   if (!list?.length) return '<p class="caption">'+esc(display)+' · 暂无该赛事球员统计</p>';
-  const current = row && row.start > chinaNow() && row.status==='未开赛' &&
+  const recent = meta?.updated && Date.now()-Date.parse(meta.updated.replace(' ','T')+':00+08:00') < 4*3600000;
+  const current = recent && row && row.start > chinaNow() && row.status==='未开赛' &&
     (here || (meta?.injuryChecked && String(meta.matchId)===String(row.id) && meta.start===row.start));
   const flagged = current && !here ? book.availability?.[key] || [] : [];
   const absences = flagged.filter(p=>p.status && !list.some(member=>member.id===p.id && member.status));
@@ -278,8 +282,10 @@ function matchPanel(m) {
   const related = m.game.p ? m.game : predictions.get(String(r?.id));
   const heading = [m.game.league, r?.code, r?.single===1 ? '单关' : '', r?.issue && '编号日 '+issueCode(r.issue)].filter(Boolean).map(esc).join(' · ');
   const quote = sp(r);
+  const pending = r && r.h==null && data.provisional?.[r.id];
   return '<small>'+heading+'</small>'+teams(m)+
     line(m.start ? '北京时间' : '比赛日期',actualTime(m))+
+    (pending ? line('联赛比分 · 待体彩确认',pending.h+' : '+pending.a) : '')+
     (r?.startSource==='历史赛程换算' ? '<small>开球时间由历史赛程换算</small>' : '')+
     (r?.ht ? line('半场比分',r.ht) : '')+
     (quote ? '<h3>竞彩胜平负 · 固定奖金</h3>'+quote+
@@ -332,8 +338,10 @@ function render(size=36) {
   const book = data.official || {};
   el('updated').textContent = jc ? ['中国体彩网',book.live || (book.updated && '同步于 '+stamp(book.updated)),'北京时间'].filter(Boolean).join(' · ') :
     [data.updated && '更新于 '+data.updated,data.status].filter(Boolean).join(' · ');
-  el('warning').textContent = jc && book.warning ?
-    '云端未更新'+book.warning+'，保留最近记录'+(book.updated ? ' · 体彩快照 '+stamp(book.updated) : '') : '';
+  const snapshots = Object.entries(book.times || {}).filter(([k])=>!book.confirmed?.includes(k))
+    .map(([k,v])=>k+' '+stamp(v).slice(5));
+  el('warning').textContent = jc && book.warning && (!book.confirmed || snapshots.length) ?
+    '部分数据沿用云端快照 · '+(snapshots.join(' · ') || stamp(book.updated)) : '';
   el('types').hidden = page!==REVIEW;
   el('learning').hidden = !model;
   el('metrics').hidden = board || jc;
@@ -367,10 +375,20 @@ function render(size=36) {
     games.push(m);
   }
   const asc = page===FIXTURES;
+  const next = new Map();
+  if (jc) {
+    const now = chinaNow();
+    for (const m of games) {
+      if (m.game.h!=null || !m.start || m.row.status==='已取消' || data.provisional?.[m.row.id]) continue;
+      if (m.start < now && Date.parse(m.start+'+08:00') < Date.now()-4*3600000) continue;
+      if (!next.has(m.day) || m.start<next.get(m.day)) next.set(m.day,m.start);
+    }
+  }
   games.sort((a,b)=>{
     if (a.day!==b.day) {
-      if (jc && (a.day>=today)!==(b.day>=today)) return a.day>=today ? -1 : 1;
-      return (asc || (jc && a.day>=today) ? 1 : -1)*a.day.localeCompare(b.day);
+      if (jc && next.has(a.day)!==next.has(b.day)) return next.has(a.day) ? -1 : 1;
+      if (jc && next.has(a.day)) return next.get(a.day).localeCompare(next.get(b.day));
+      return (asc ? 1 : -1)*a.day.localeCompare(b.day);
     }
     if (!!a.issue!==!!b.issue) return a.issue ? -1 : 1;
     if (a.issue) return String(a.row.code).localeCompare(String(b.row.code),'zh-CN',{numeric:true});
