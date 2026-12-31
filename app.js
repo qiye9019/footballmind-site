@@ -67,33 +67,77 @@ function performance(games, title) {
   const loss = games.reduce((total,g) => total + logLoss(g),0);
   return stats([[title,count],['首选命中',hits],['命中率',count ? pct(hits/count) : '—'],['对数损失 · 越低越好',count ? (loss/count).toFixed(3) : '—']]);
 }
-function competitionPanel(race) {
+function trialGroup(title, group, target, promoted) {
+  const {n, hits, losses, gained, lost, p} = group;
+  const rows = ['V2','V5.2'].map((name,i) =>
+    `<tr><th scope="row">${name}</th><td>${Number(hits[i])}</td>
+      <td>${n ? pct(hits[i]/n) : '—'}</td>
+      <td>${n && losses[i]!=null ? Number(losses[i]).toFixed(4) : '—'}</td></tr>`
+  ).join('');
+  const left = Math.max(0,target-n);
+  const progress = promoted ? '' :
+    `<progress aria-label="${title}复盘进度" value="${Math.min(n,target)}" max="${Number(target)}"></progress>
+      <small>${left ? '距评估场数还差 '+left+' 场' : '已满足本轮场数要求'}</small>`;
+  const paired = n
+    ? `仅 V5.2 命中 ${Number(gained)} 场 · 仅 V2 命中 ${Number(lost)} 场 · <span>p 值 ${p==null ? '—' : Number(p).toPrecision(3)}</span>`
+    : '尚无两版共同复盘的赛果';
+  return `<div class="trial-group">
+    <h3>${title}<span>${Number(n)}${promoted || !left ? '' : ' / '+Number(target)} 场</span></h3>
+    ${progress}
+    <table aria-label="${title}同场对照">
+      <thead><tr><th>模型</th><th>命中</th><th>命中率</th><th>对数损失</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <small>${paired}</small>
+  </div>`;
+}
+function trialPanel(race) {
+  if (!race?.all || !race.single) return '';
+  const promoted = race.champion==='V5.2';
+  const since = race.started ? '自 '+esc(stamp(race.started).slice(0,10))+' 起，' : '';
+  const extra = race.extra?.n
+    ? `另有 ${Number(race.extra.n)} 场补充复盘，其中单关 ${Number(race.extraSingle?.n ?? 0)} 场。`
+    : '';
+  const status = promoted
+    ? `V5.2 于 ${esc(stamp(race.promoted))} 通过两组检验。原有预测保持锁定，新场次资料不足时使用 V2。`
+    : `首次评估需满 ${Number(race.minimum)} 场，其中单关至少 ${Number(race.minimumSingle)} 场。之后每增加 100 场评估一次。只有两组的 V5.2 命中率都高于 V2、对数损失都不升，且双侧配对检验均通过，才会自动升级。下次检验要求 p 值 ≤ ${Number(race.threshold).toPrecision(3)}。`;
+  return `<section class="panel race trial">
+    <div class="line"><h2>V5.2 ${promoted ? '实测表现' : '后台验证'}</h2>
+      <span class="champion">${esc(race.champion)} 正式预测</span></div>
+    <p>${since}只比较五大联赛中两版赛前同步锁定、赛果经体彩核对的比赛。单关按赛前确认的非让球胜平负标记统计。</p>
+    <div class="trial-groups">
+      ${trialGroup('胜平负',race.all,race.nextCheck,promoted)}
+      ${trialGroup('其中单关',race.single,race.minimumSingle,promoted)}
+    </div>
+    <div class="trial-counts">
+      <span>累计同步锁定 <b>${Number(race.locked)}</b> 场</span>
+      <span>完赛待核对 <b>${Number(race.waiting)}</b> 场</span>
+      <span>错过同步 <b>${Number(race.skipped)}</b> 场</span>
+    </div>
+    <p>${status}</p>
+    <small>须在开球前至少 60 分钟取得体彩报价。${extra}晚于 V2 锁定的补充预测和历史回测都不参与升级评估。</small>
+  </section>`;
+}
+function referencePanel(race) {
   if (!race) return '';
-  const {n, champion, promoted, minimum, nextCheck, gained, lost, threshold} = race;
+  const {n, gained, lost} = race;
   const rows = [2,3].map(version => {
     const hits = race['hits' + version];
     const loss = race['loss' + version];
-    const role = champion === 'V' + version ? '正式' : '后台';
-    return `<tr><th scope="row">V${version} · ${role}</th><td>${Number(hits)}</td>
+    return `<tr><th scope="row">V${version}</th><td>${Number(hits)}</td>
       <td>${n ? pct(hits/n) : '—'}</td><td>${n ? Number(loss).toFixed(4) : '—'}</td></tr>`;
   }).join('');
-  const progress = promoted
-    ? `<p>V3 已于 ${escapeText(promoted)} 升级。已锁定的预测保留原版本。</p>`
-    : `<div class="line"><span>已共同复盘 ${Number(n)} 场</span>
-         <b>距下次评估还有 ${Number(nextCheck)-n} 场</b></div>
-       <progress aria-label="共同复盘进度" value="${Number(n)}" max="${Number(nextCheck)}"></progress>
-       <p>满 ${Number(minimum)} 场首次评估，之后每增加 100 场评估一次。V3 的命中率须更高，对数损失须不高于 V2，同时配对精确检验的 p 值须 ≤ ${Number(threshold).toPrecision(3)}（下次门槛）。</p>`;
   return `<section class="panel race">
-    <h2>模型竞争 · ${escapeText(champion)} 正式预测</h2>
-    <p>只比较两版在赛前同步锁定并已完赛的 ${Number(n)} 场比赛。</p>
+    <h2>V3 后台对照</h2>
+    <p>与 V2 共同复盘 ${Number(n)} 场。V3 继续记录表现，不参与自动升级。</p>
     <table><thead><tr><th>模型</th><th>命中场次</th><th>命中率</th><th>对数损失</th></tr></thead>
       <tbody>${rows}</tbody></table>
     <p>仅 V3 命中 ${Number(gained)} 场 · 仅 V2 命中 ${Number(lost)} 场 · p 值 ${n && race.p != null ? Number(race.p).toPrecision(3) : '—'}</p>
-    ${progress}</section>`;
+  </section>`;
 }
 function modelDashboard() {
   const liveGames = data.reviews.filter(g => g.live);
-  el('metrics').innerHTML = performance(liveGames,'赛前预测已复盘');
+  el('metrics').innerHTML = performance(liveGames,'正式预测已复盘');
   const pane = el('learning');
   if (!data.learning) {
     pane.innerHTML = '<div class="empty">当前数据未包含模型权重与学习记录。</div>';
@@ -109,7 +153,7 @@ function modelDashboard() {
     '<tr><th scope="row">' + escapeText(row.name) + '</th><td>' + Number(row.n) +
     '</td><td>' + (row.n ? pct(row.accuracy) : '—') + '</td><td>' +
     (row.n ? row.loss.toFixed(3) : '—') + '</td></tr>').join('');
-  pane.innerHTML = competitionPanel(data.competition) + '<div class="panel"><h2>V2 模型权重</h2><p>已从 ' +
+  pane.innerHTML = trialPanel(data.race52) + referencePanel(data.competition) + '<div class="panel"><h2>V2 模型权重</h2><p>已从 ' +
     Number(count) + ' 场真实赛前预测中学习' + latest + '</p>' + bars +
     '</div><div class="panel"><h2>历史回测对比</h2>' +
     '<p>命中率衡量首选是否正确。实际赛果的预测概率越高，对数损失越低。</p>' +
@@ -125,7 +169,7 @@ function duelTable(game) {
     return `<tr><th scope="row">${name}</th>${p.map(value => '<td>'+pct(value)+'</td>').join('')}
       <td>${labels[first]} · ${status}</td></tr>`;
   }).join('');
-  return `<h3>两版赛前预测对比</h3>
+  return `<h3>V2 与 V3 赛前预测对比</h3>
     <table><thead><tr><th>模型</th><th>主胜</th><th>平局</th><th>客胜</th><th>首选</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }

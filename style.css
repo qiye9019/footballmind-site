@@ -102,6 +102,24 @@ button{padding:8px 10px}
 .race .line { flex-wrap:wrap; color:var(--green) }
 .race p:last-child { margin-bottom:0 }
 .panel p, .note { color:var(--muted); margin:8px 0 20px; line-height:1.7 }
+.trial .line h2{color:var(--ink)}
+.trial .champion{font-weight:600;font-size:13px;padding:5px 10px;border-radius:20px;background:#e3f4e8;color:#126241}
+.trial-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.trial-group{background:#f7faf6;border:1px solid var(--line);border-radius:12px;padding:16px}
+.trial-group h3{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:0}
+.trial-group h3 span{color:var(--green);font-weight:600;font-size:15px}
+.trial-group table{margin:6px 0 10px}
+.trial-group table td,.trial-group table th{padding:8px 2px}
+.trial-group small span{white-space:nowrap}
+.trial-group small,.trial>small{display:block;color:#536861}
+.trial-counts{display:flex;gap:6px 24px;flex-wrap:wrap;margin-top:14px}
+.trial p:last-of-type{margin:12px 0 6px}
+@media(max-width:740px) {
+  .trial-groups{grid-template-columns:1fr;gap:10px}
+  .trial-group{padding:12px}
+  .trial-counts{font-size:13px;column-gap:14px}
+  .trial .line{gap:8px}
+}
 .weight { margin-top:16px }
 .weight b { color:var(--green) }
 meter { width:100%; height:16px; accent-color:var(--green) }
