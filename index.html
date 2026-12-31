@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#102820">
 <title>FootballMind · 竞彩赛程与五大联赛</title>
-<link rel="stylesheet" href="./style.css?v=521">
+<link rel="stylesheet" href="./style.css?v=522">
 </head>
 <body>
 <header><div class="wrap top">
@@ -32,6 +32,13 @@
 <div id="issues" aria-label="按编号日查看比赛"></div>
 <div id="types" hidden><button class="active">赛前记录</button><button>历史回测</button></div>
 <div id="venues" hidden><button class="active">总榜</button><button>主场榜</button><button>客场榜</button></div>
+<div id="compareFilter" role="group" aria-label="模型对比筛选" hidden>
+  <button class="active" data-mode="all">全部</button>
+  <button data-mode="quoted">有赔率</button>
+  <button data-mode="draw">平局预警</button>
+  <button data-mode="upset">爆冷预警</button>
+  <button data-mode="split">首选不同</button>
+</div>
 <div id="context"></div>
 <section id="list"></section>
 <button id="more" hidden>加载更多 ↓</button>
@@ -39,6 +46,6 @@
 </main>
 <dialog id="details" aria-label="数据详情"><form method="dialog"><button aria-label="关闭">×</button></form><article></article></dialog>
 <script src="./realtime43.js?v=432"></script>
-<script src="./app.js?v=521"></script>
+<script src="./app.js?v=522"></script>
 </body>
 </html>

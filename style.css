@@ -333,3 +333,75 @@ article .players{margin-bottom:8px}
   nav button{padding-inline:0}
   #issues button{font-size:11px}
 }
+
+/* Frozen comparison in the fixture list and match details */
+#compareFilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+#compareFilter button{padding:7px 13px;border:1px solid var(--line);font-size:13px;background:#fff}
+#compareFilter button.active{background:#173d30;border-color:#173d30;color:white}
+#compareFilter button:not(.active):hover{border-color:#6eaa85}
+.card{display:flex;flex-direction:column;align-items:stretch}
+.card .teams{margin:16px 0}
+.card .teams em{white-space:nowrap}
+.dual-review>.match{grid-column:1/-1;border-radius:12px}
+.duo{font-size:13px;font-variant-numeric:tabular-nums}
+.duo-meta,.duo-panel h3,.duo-verdict,.duo-alerts{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.duo-meta{border-top:1px solid var(--line);padding-top:12px;margin-bottom:9px}
+.duo-meta>span,.duo-panel h3 span{color:#135d45;background:#e7f4e9;font-size:12px;font-weight:600;padding:2px 7px;border-radius:5px}
+.duo-meta small,.duo-legend{font-size:12px;color:#52675e}
+.duo-row{display:grid;grid-template-columns:42px repeat(3,minmax(0,1fr)) 50px;align-items:center;text-align:center;gap:2px}
+.duo-row :first-child{text-align:left}
+.duo-row :last-child{text-align:right}
+.duo-side{margin-top:8px}
+.duo-side+.duo-side{margin-top:13px}
+.duo-side .bar{height:5px;margin:6px 0}
+.duo-row b{font-size:14px}
+.leading{color:#006b4c;font-weight:700}
+.duo-alerts,.duo-verdict{justify-content:flex-start;font-size:12px;gap:5px 12px}
+.duo-alerts span,.duo-panel td>span:not(.leading){color:#586860}
+.duo-alerts .triggered,.duo-panel td>span.triggered{display:inline-block;border-radius:4px;color:#8c4304;background:#fff0d4;padding:1px 5px;font-weight:600}
+.duo-verdict{margin-bottom:6px}
+.hit,.miss{font-size:12px;font-weight:600;margin-left:4px}
+.hit{color:#066245}
+.miss{color:#9a3a2b}
+.duo-panel h3{margin:16px 0 8px}
+.duo-panel p{font-size:14px;margin:8px 0 12px}
+.duo-panel table{table-layout:fixed}
+.duo-panel th,.duo-panel td{padding:8px 4px;text-align:center;vertical-align:middle}
+.duo-panel th:first-child{width:24%;text-align:left;font-size:13px;font-weight:500}
+.duo-panel thead{background:#f0f5ee}
+.duo-panel thead th{color:#164632;font-weight:600}
+.duo-panel td small,.duo-panel td strong{display:block;font-size:12px;margin:2px auto 0}
+.duo-panel td .triggered{font-size:13px}
+.duo-panel td:last-child{background:#edf6f134}
+.duo-explain{display:grid;gap:5px;background:#f2f5f1;padding:10px 12px;border-radius:9px;margin-top:10px}
+.duo-explain small{font-size:12px;line-height:1.55;color:#445a50}
+@media(max-width:570px){
+  #compareFilter{gap:4px;flex-wrap:nowrap;justify-content:space-between}
+  #compareFilter button{font-size:12px;padding:7px 4px;flex:auto;white-space:nowrap}
+  .card{padding:16px}
+  .duo-meta small{font-size:12px}
+}
+@media(max-width:370px){
+  .card{padding:13px}
+  #compareFilter{gap:3px}
+  #compareFilter button{padding-inline:2px}
+  .duo-row{grid-template-columns:35px repeat(3,minmax(0,1fr)) 48px;font-size:12px}
+  .duo-row b{font-size:13px}
+  .duo-panel th,.duo-panel td{padding:7px 1px;font-size:12px}
+  .duo-panel th:first-child{font-size:12px}
+  .duo-panel td>span.triggered{font-size:12px;padding:1px 2px}
+}
+@media(min-width:781px){
+  .grid>.compare-card:only-child{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);grid-template-rows:auto 1fr auto;column-gap:3%}
+  .grid>.compare-card:only-child .duo{grid-area:1/2/4/3;border-left:1px solid var(--line);padding-left:5%;font-size:15px}
+  .grid>.compare-card:only-child .duo-meta{border:0;padding-top:0}
+  .grid>.compare-card:only-child .card-market{margin-top:0}
+}
+@media(max-width:570px){
+  .card .teams{margin:12px 0}
+  .card .teams b{display:grid;align-items:center;justify-content:center;column-gap:6px;text-align:left;line-height:1.25;font-size:15px}
+  .card .shield{grid-area:1/1/3/2;width:30px;height:34px;font-size:12px;line-height:30px;margin:0}
+  .card .ranking{font-size:11px}
+  .card .teams b{grid-template-columns:auto auto}
+  .card .duo-meta{padding-top:9px}
+}

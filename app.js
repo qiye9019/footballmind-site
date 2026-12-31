@@ -9,6 +9,7 @@ const logLoss = game => game.loss ?? -Math.log(Math.max(actualProbability(game),
 const [JC, FIXTURES, STANDINGS, HISTORY, REVIEW, MODELS] = [0, 1, 2, 3, 4, 5];
 let data, page = JC, league = '', live = true, venue = '', limit = 36, visible = [];
 let cards = new Map(), predictions = new Map(), teamStats = new Map();
+let compareMode = 'all';
 const nameOf = key => data.names?.[key] || key;
 const esc = escapeText;
 const line = (a,b) => '<div class="line"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';
@@ -39,12 +40,26 @@ tabs('pages',(index,title) => {
   el('heading').textContent = title;
   el('date').value = el('query').value = '';
   el('single').checked = false;
+  clearMode();
 });
 tabs('leagues',(index,title) => league = index ? title : '');
-tabs('types',index => live = !index);
+tabs('types',index => { live = !index; clearMode(); });
 tabs('venues',index => venue = ['', 'home', 'away'][index]);
+tabs('compareFilter',index => compareMode = el('compareFilter').children[index].dataset.mode);
+function clearMode() {
+  compareMode = 'all';
+  selected(el('compareFilter').children,el('compareFilter').firstElementChild);
+}
+function matchesMode(c) {
+  if (compareMode==='all') return true;
+  if (!c || c.stage==='void') return false;
+  if (compareMode==='quoted') return c.kind==='official' || c.kind==='backup';
+  if (compareMode==='split') return pick(c.v2)!==pick(c.v52);
+  return c.v2[compareMode] || c.v52[compareMode];
+}
 el('query').oninput = el('date').onchange = el('single').onchange = () => render();
 el('reset').onclick = () => {
+  clearMode();
   el('query').value = el('date').value = '';
   el('single').checked = false;
   venue = '';
@@ -62,6 +77,7 @@ function stats(items) {
   return items.map(([label,value]) => '<div class="stat"><small>'+label+'</small><b>'+value+'</b></div>').join('');
 }
 function performance(games, title) {
+  games = games.filter(g=>!g.comparison || g.comparison.stage==='reviewed');
   const count = games.length;
   const hits = games.filter(g => pick(g) === result(g)).length;
   const loss = games.reduce((total,g) => total + logLoss(g),0);
@@ -115,7 +131,7 @@ function trialPanel(race) {
       <span>错过同步 <b>${Number(race.skipped)}</b> 场</span>
     </div>
     <p>${status}</p>
-    <small>须在开球前至少 60 分钟取得体彩官方报价。${extra}仅有备用报价的比赛、晚于 V2 锁定的补充预测和历史回测都不参与升级评估。</small>
+    <small>须在开球前至少 60 分钟取得体彩官方报价。${extra}无赔率参考、备用报价、晚于 V2 锁定的补充预测和历史回测都不参与升级评估。</small>
   </section>`;
 }
 function referencePanel(race) {
@@ -282,14 +298,95 @@ function sp(row) {
   if (row?.sp?.length !== 3) return '';
   return '<span class="prices">'+row.sp.map((v,i)=>'<span>'+labels[i]+' <b>'+Number(v).toFixed(2)+'</b></span>').join('')+'</span>';
 }
+// Only the server snapshot can supply a comparison. Live prices never change a prior call.
+const stages = {preview:'赛前试算',locked:'已锁定',waiting:'待核对',reviewed:'已复盘',
+  provisional:'暂评 · 待核对',void:'已作废'};
+const sources = {official:'中国体彩',backup:'500彩票网备用',local:'无赔率参考'};
+const precise = p => (100*p).toFixed(2)+'%';
+const models = c => [['V2',c.v2],['V5.2',c.v52]];
+const officialModel = g => g.version?.includes('5.2') ? 'V5.2' : 'V2';
+const graded = c => ['reviewed','provisional'].includes(c.stage) ? c.result : null;
+const firstScore = model => model.scores[0][0];
+function verdict(hit) {
+  return hit ? '<strong class="hit">命中</strong>' : '<strong class="miss">未中</strong>';
+}
+function alertLabel(c,model,type) {
+  const draw = type==='draw';
+  const label = draw ? '平局' : '爆冷';
+  if (!draw && c.fav==null) return '<span>爆冷不适用</span>';
+  const actual = graded(c), flagged = model[type];
+  let suffix = flagged ? '预警' : '未触发';
+  if (actual) {
+    const happened = result(actual)===(draw ? 1 : 2-c.fav);
+    if (flagged) suffix = happened ? '预警命中' : '预警未中';
+    else if (happened) suffix = '未预警';
+  }
+  return '<span class="'+(flagged ? 'triggered':'')+'">'+label+suffix+'</span>';
+}
+function comparisonCard(g) {
+  const c = g.comparison, actual = graded(c);
+  const heading = '<div class="duo-meta"><span>'+stages[c.stage]+'</span><small>'+
+    sources[c.kind]+' · '+officialModel(g)+' 正式</small></div>';
+  const rows = models(c).map(([name,m])=>{
+    const top = pick(m);
+    const values = m.p.map((p,i)=>'<span class="'+(i===top ? 'leading':'')+'">'+precise(p)+'</span>').join('');
+    const verdicts = actual ? '<div class="duo-verdict"><span>'+labels[top]+' '+verdict(top===result(actual))+
+      '</span><span>首选比分 '+verdict(firstScore(m)===actual.h+'-'+actual.a)+'</span></div>' : '';
+    return '<div class="duo-side"><div class="duo-row"><b>'+name+'</b>'+values+'<b>'+esc(firstScore(m))+
+      '</b></div><div class="bar">'+m.p.map(p=>'<span style="flex:'+Number(p)+'"></span>').join('')+
+      '</div>'+verdicts+'<div class="duo-alerts">'+alertLabel(c,m,'draw')+alertLabel(c,m,'upset')+'</div></div>';
+  }).join('');
+  return '<div class="duo">'+heading+
+    '<div class="duo-row duo-legend"><span>模型</span><span>主胜</span><span>平局</span><span>客胜</span><span>首选比分</span></div>'+
+    rows+'</div>';
+}
+function comparisonPanel(g) {
+  const c = g.comparison, actual = graded(c);
+  const pair = models(c);
+  const row = (name,cell) => '<tr><th scope="row">'+name+'</th>'+
+    pair.map(([,m])=>'<td>'+cell(m)+'</td>').join('')+'</tr>';
+  const probs = labels.map((name,i)=>row(name,m=>
+    '<span class="'+(i===pick(m) ? 'leading':'')+'">'+precise(m.p[i])+'</span>')).join('');
+  const scores = ['首选比分','次选比分','第三比分'].map((label,i)=>row(label,m=>{
+    if (!m.scores[i]) return '—';
+    const [score,p] = m.scores[i];
+    return '<b>'+esc(score)+'</b> <small>'+precise(p)+'</small>'+
+      (i===0 && actual ? verdict(score===actual.h+'-'+actual.a) : '');
+  })).join('');
+  const delta = c.v52.p.map((v,i)=>(v-c.v2.p[i])*100);
+  const largest = delta.reduce((i,v,j)=>Math.abs(v)>Math.abs(delta[i]) ? j : i,0);
+  const gap = delta[largest];
+  const difference = Math.abs(gap)<.005 ? '两版胜平负概率接近。' :
+    '差异最大的是'+labels[largest]+'，V5.2 比 V2 '+(gap>0 ? '高 ':'低 ')+Math.abs(gap).toFixed(2)+' 个百分点。';
+  const origin = c.kind==='local' ? '无赔率参考采用联赛基础概率，忽略赔率因素。' :
+    sources[c.kind]+'报价采集于 '+esc(stamp(c.observed))+'。';
+  const favorite = c.fav==null ? '无一方达到 50%，爆冷预警不适用。' :
+    (c.fav===0 ? '主队':'客队')+'为热门，'+labels[2-c.fav]+'视为爆冷。';
+  const status = c.stage==='void' ? '比赛信息变动，本场不评分。' :
+    c.stage==='preview' ? '试算随赛前数据更新，尚未锁定。' :
+    c.paired ? '两版同步锁定，赛果经体彩核对后计入升级评估。' : '仅作补充对照，不计入升级评估。';
+  return '<section class="duo-panel"><h3>V2 与 V5.2 对比<span>'+stages[c.stage]+'</span></h3>'+
+    (actual ? line(c.stage==='provisional' ? '联赛比分 · 待体彩核对' : '实际赛果',actual.h+'–'+actual.a+' · '+labels[result(actual)]) : '')+
+    '<p>'+difference+'</p><table aria-label="双模型赛前预测"><thead><tr><th>预测项目</th>'+
+    pair.map(([name])=>'<th scope="col">'+name+(officialModel(g)===name ? ' · 正式':'')+'</th>').join('')+
+    '</tr></thead><tbody>'+row('首选赛果',m=>'<b>'+labels[pick(m)]+'</b>'+(actual ? verdict(pick(m)===result(actual)) : ''))+
+    probs+scores+row('平局预警',m=>alertLabel(c,m,'draw'))+
+    row('爆冷预警',m=>alertLabel(c,m,'upset')+(m.risk!=null ? '<small>'+precise(m.risk)+'</small>' : ''))+
+    row('赛前记录',m=>esc(stamp(m===c.v2 ? c.saved : c.sampled).slice(5)))+'</tbody></table>'+
+    '<div class="duo-explain"><small>'+origin+status+'</small>'+
+    '<small>平局概率达到 '+precise(c.drawCut)+'，或冷门一方胜率达到 '+precise(c.riskCut)+' 时分别预警。V2 沿用 V5.2 的联赛阈值作对照。</small>'+
+    '<small>热门按'+(c.kind==='local' ? '联赛基础胜率':'赔率归一化后的胜率')+'达到 50% 判定。'+favorite+'</small>'+
+    '<small>V5.2 按胜平负概率调整 V2 的比分分布。复盘分别核对首选赛果和首选比分。</small></div></section>';
+}
 function item(m,i) {
   const g = m.game, r = m.row;
   const link = ' data-id="'+i+'"';
   const code = r ? esc(r.code)+(r.single===1 ? '<span class="single">单关</span>' : '') : '';
   const time = actualTime(m,true);
-  if (page===FIXTURES) return '<button class="card"'+link+'><div class="line">'+tag(g.league)+
-    '<small>'+code+' '+esc(time)+' ↗</small></div>'+teams(m)+distribution(g)+
-    (r?.backup || r?.expired || r?.withheld ? '<div class="card-market"><small>竞彩胜平负 · 固定奖金</small>'+sp(r)+marketNote(r)+'</div>' : '')+'</button>';
+  if (page===FIXTURES || (page===REVIEW && g.comparison)) return '<button class="card'+(g.comparison ? ' compare-card':'')+'"'+link+'><div class="line">'+tag(g.league)+
+    '<small>'+code+' '+esc(time)+' ↗</small></div>'+teams(m)+
+    (g.comparison ? comparisonCard(g) : distribution(g)+'<small>本场暂无双模型预测</small>')+
+    (page===FIXTURES && (r?.backup || r?.expired || r?.withheld) ? '<div class="card-market"><small>竞彩胜平负 · 固定奖金</small>'+sp(r)+marketNote(r)+'</div>' : '')+'</button>';
   const unconfirmed = r && r.h==null && data.provisional?.[r.id];
   const score = unconfirmed ? Number(unconfirmed.h)+' : '+Number(unconfirmed.a) :
     (g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a));
@@ -363,7 +460,14 @@ function matchup(m) {
 }
 function modelPanel(g, review) {
   if (!g?.p) return '';
+  if (g.comparison) {
+    const scores = g.scores?.slice(3).map(([score,p])=>line(score,pct(p))).join('');
+    return (g.xg?.length ? '<h3>正式模型补充数据</h3>'+line('预计进球 · 主 / 客',g.xg.map(v=>Number(v).toFixed(2)).join(' / ')) : '')+
+      (scores ? '<small>第 4、5 顺位比分</small>'+scores : '')+
+      (review && g.comparison.stage==='reviewed' ? diagnosis(g) : '');
+  }
   return '<h3>'+(review && !g.live ? '历史回测' : '赛前预测')+'</h3>'+distribution(g)+
+    (review && g.live ? '<small>本场没有赛前双模型记录，仅复盘已保存的预测。</small>' : '')+
     line('模型首选',labels[pick(g)])+line('预测版本',g.version || 'poisson-1')+
     (review ? diagnosis(g) : '')+
     (g.xg?.length ? line('模型预计进球 · 主 / 客',g.xg.map(v=>Number(v).toFixed(2)).join(' / ')) : '')+
@@ -380,6 +484,7 @@ function matchPanel(m) {
     (pending ? line('联赛比分 · 待体彩确认',pending.h+' : '+pending.a) : '')+
     (r?.startSource==='历史赛程换算' ? '<small>开球时间由历史赛程换算</small>' : '')+
     (r?.ht ? line('半场比分',r.ht) : '')+
+    (related?.comparison ? comparisonPanel(related) : '')+
     (quote ? '<h3>竞彩胜平负 · 固定奖金</h3>'+quote+
       (r.spUpdated ? '<small>报价时间 '+esc(stamp(r.spUpdated))+'</small>' : '') : '')+
     marketNote(r)+
@@ -452,6 +557,8 @@ function render(size=36) {
   }
   el('warning').textContent = warnings.join(' ');
   el('types').hidden = page!==REVIEW;
+  const showCompare = page===FIXTURES || (page===REVIEW && live);
+  el('compareFilter').hidden = !showCompare;
   el('learning').hidden = !model;
   el('metrics').hidden = board || jc;
   el('venues').hidden = !board;
@@ -477,6 +584,7 @@ function render(size=36) {
   const games = [];
   for (const g of source) {
     if ((league && g.league!==league) || (jc && g.archive && !date && !q) || (page===REVIEW && Boolean(g.live)!==live)) continue;
+    if (showCompare && !matchesMode(g.comparison)) continue;
     const m = matchInfo(g);
     if ((date && date!==m.day) || (single && m.row?.single!==1)) continue;
     if (q && ![m.home,m.away,g.home,g.away,m.row?.homeKey,m.row?.awayKey,m.row?.code,m.row?.id,
@@ -509,13 +617,14 @@ function render(size=36) {
       (games.some(m=>m.row.archive) ? '早期归档仅含五大联赛。' : '点比赛看详情。');
   } else {
     el('context').textContent = '竞彩按编号日分组，其余按北京时间分组。无开球时间时保留原始日期。';
+    if (showCompare) el('context').textContent = '竞彩按编号日分组，时间为北京时间。V2 按 V5.2 阈值提示风险，任一版预警即可筛出。点比赛看前三比分。';
     if (page===FIXTURES) {
       const backtest = data.reviews.filter(g=>!g.live);
       const hits = backtest.filter(g=>pick(g)===result(g)).length;
       el('metrics').innerHTML = stats([['当前赛程',games.length],['全部历史赛果',data.matches.length.toLocaleString()],['全联赛回测命中率',backtest.length ? pct(hits/backtest.length) : '—'],['已复盘赛前预测',data.reviews.length-backtest.length]]);
     } else if (page===HISTORY) {
       el('metrics').innerHTML = stats([['已完赛',games.length],...labels.map((label,i)=>[label,games.filter(m=>result(m.game)===i).length])]);
-    } else el('metrics').innerHTML = performance(games.map(m=>m.game),live ? '赛前记录' : '历史回测');
+    } else el('metrics').innerHTML = performance(games.map(m=>m.game),live ? '正式模型已复盘' : '历史回测');
   }
   const key = m => m.day + (m.issue ? 'issue' : m.start ? 'start' : 'original');
   let end = Math.min(size,games.length);
@@ -525,14 +634,16 @@ function render(size=36) {
   const groups = new Map();
   visible.forEach((m,i)=>{
     const k = key(m);
-    if (!groups.has(k)) groups.set(k,{m,items:[]});
-    groups.get(k).items.push(item(m,i));
+    if (!groups.has(k)) groups.set(k,{m,items:[],dual:false});
+    const group = groups.get(k);
+    if (page===REVIEW && m.game.comparison) group.dual=true;
+    group.items.push(item(m,i));
   });
   const empty = page===REVIEW && live && !data.reviews.some(g=>g.live)
     ? '赛前预测将在赛果同步后自动复盘。可切换到「历史回测」查看模型表现。'
-    : q || league || date || single ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
+    : q || league || date || single || compareMode!=='all' ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
   const style = asc ? 'grid' : 'table '+(page===REVIEW ? 'reviews' : page===HISTORY ? 'results' : 'schedule');
-  el('list').innerHTML = [...groups.values()].map(({m,items})=>sectionTitle(m,items.length)+'<div class="'+style+'">'+items.join('')+'</div>').join('') ||
+  el('list').innerHTML = [...groups.values()].map(({m,items,dual})=>sectionTitle(m,items.length)+'<div class="'+(dual?'grid dual-review':style)+'">'+items.join('')+'</div>').join('') ||
     '<div class="empty">'+empty+'</div>';
 }
 el('list').onclick = event => {
