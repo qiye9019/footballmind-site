@@ -38,13 +38,12 @@
       const pool = m.poolList?.find(p=>p.poolCode==='HAD');
       if (pool) {
         const single=pool.bettingSingle??(String(pool.cbtValue)==='1' ? pool.cbtSingle : undefined);
-        if (single===0 || single===1) row.single=single;
         const sp=m.had;
-        if (sp?.goalLine==='') {
+        if (sp?.goalLine==='' && [0,1,'0','1'].includes(single)) {
           const updated=sp.updateDate+'T'+sp.updateTime, values=[+sp.h,+sp.d,+sp.a];
-          if (updated<=now && updated>=row.spUpdated && values.every(v=>Number.isFinite(v)&&v>1)) {
-            row.sp=values;
-            row.spUpdated=updated;
+          if (Number.isFinite(Date.parse(updated+'+08:00')) && updated<=now && updated>=(row.spUpdated || '') &&
+              values.every(v=>Number.isFinite(v)&&v>1)) {
+            Object.assign(row,{single:Number(single),sp:values,spUpdated:updated,hadSeen:now,liveHad:true});
           }
         }
       }
@@ -120,10 +119,13 @@
       const book=new Map(data.official.rows.map(r=>[r.id,r])), changed=new Set();
       overlay(book,schedule,now);
       overlay(book,odds,now);
+      // A result can arrive for a fixture previously known only to the fallback feed.
+      const closed = new Set();
       for (const m of scores?.matchResult||[]) {
+        if (m.poolStatus==='Refund' || String(m.matchResultStatus)==='2') closed.add(String(m.matchId));
         const r=book.get(String(m.matchId));
         if (!r || sides.some(s=>r[s+'Id']!==String(m[s+'TeamId']))) continue;
-        if (m.poolStatus==='Refund') {r.status='已取消';r.sp=[];continue;}
+        if (m.poolStatus==='Refund') {r.status='已取消';r.sp=[];r.single=null;continue;}
         if (String(m.matchResultStatus)!=='2'||!/^\d+:\d+$/.test(m.sectionsNo999)) continue;
         if (r.h+':'+r.a!==m.sectionsNo999) changed.add(r.league);
         [r.h,r.a]=m.sectionsNo999.split(':').map(Number);
@@ -131,9 +133,10 @@
         r.status='已完成';
       }
       data.official.rows=[...book.values()];
+      data.official.closed=closed;
       data.fixtures=data.fixtures.filter(g=>{
-        const r=book.get(g.officialId);
-        return !r || (r.h==null && r.status==='未开赛' && r.start===g.start);
+        const id=String(g.officialId ?? g.backupId), r=book.get(id);
+        return !closed.has(id) && (!r || (r.h==null && r.status==='未开赛' && r.start===g.start));
       });
       const checked = [];
       if (schedule?.matchInfoList) checked.push('赛程');

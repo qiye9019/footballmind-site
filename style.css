@@ -201,6 +201,8 @@ nav button{padding-inline:11px}
 .prices{gap:7px}
 .prices>span{flex:1;white-space:nowrap;color:var(--muted);font-size:12px}
 .prices b{color:var(--ink);font-weight:600;font-size:14px}
+.market-note{display:block;margin-top:4px;color:#80571c;font-size:12px}
+.card-market{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 article .prices{margin:8px 0;padding:10px 6px;text-align:center;background:#eff5ef;border-radius:8px}
 .official{display:block;width:fit-content;text-decoration:none;color:var(--green);font-weight:600;margin:12px 0}
 .official:hover{text-decoration:underline}
