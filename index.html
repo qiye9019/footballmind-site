@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#102820">
 <title>FootballMind · 竞彩赛程与五大联赛</title>
-<link rel="stylesheet" href="./style.css?v=522">
+<link rel="stylesheet" href="./style.css?v=523">
 </head>
 <body>
 <header><div class="wrap top">
@@ -20,6 +20,16 @@
 <section class="intro"><h1 id="heading">竞彩赛程</h1><div id="updated" role="status">正在读取数据…</div></section>
 <div id="error" role="alert"></div>
 <div id="warning" role="status"></div>
+<section id="coverage" hidden aria-label="五大联赛胜平负赔率">
+  <div id="marketFilter" role="group" aria-label="按赔率状态筛选">
+    <button data-market="all">全部赛程<b>—</b></button>
+    <button data-market="quoted">已有赔率<b>—</b></button>
+    <button data-market="pending">已编号待报价<b>—</b></button>
+    <button data-market="unlisted">暂未列入竞彩<b>—</b></button>
+    <button data-market="verify">待核验<b>—</b></button>
+  </div>
+  <small id="coverageNote" role="status"></small>
+</section>
 <div id="metrics" hidden></div>
 <section id="learning" hidden></section>
 <div class="controls">
@@ -45,7 +55,7 @@
 <footer>开球时间均为北京时间 · 统计数据仅供参考 · 预测概率经四舍五入</footer>
 </main>
 <dialog id="details" aria-label="数据详情"><form method="dialog"><button aria-label="关闭">×</button></form><article></article></dialog>
-<script src="./realtime43.js?v=432"></script>
-<script src="./app.js?v=522"></script>
+<script src="./realtime43.js?v=433"></script>
+<script src="./app.js?v=523"></script>
 </body>
 </html>

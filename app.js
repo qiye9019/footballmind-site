@@ -9,7 +9,7 @@ const logLoss = game => game.loss ?? -Math.log(Math.max(actualProbability(game),
 const [JC, FIXTURES, STANDINGS, HISTORY, REVIEW, MODELS] = [0, 1, 2, 3, 4, 5];
 let data, page = JC, league = '', live = true, venue = '', limit = 36, visible = [];
 let cards = new Map(), predictions = new Map(), teamStats = new Map();
-let compareMode = 'all';
+let compareMode = 'all', marketMode = 'all';
 const nameOf = key => data.names?.[key] || key;
 const esc = escapeText;
 const line = (a,b) => '<div class="line"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';
@@ -46,7 +46,10 @@ tabs('leagues',(index,title) => league = index ? title : '');
 tabs('types',index => { live = !index; clearMode(); });
 tabs('venues',index => venue = ['', 'home', 'away'][index]);
 tabs('compareFilter',index => compareMode = el('compareFilter').children[index].dataset.mode);
+tabs('marketFilter',index => marketMode = el('marketFilter').children[index].dataset.market);
 function clearMode() {
+  marketMode = 'all';
+  selected(el('marketFilter').children,el('marketFilter').firstElementChild);
   compareMode = 'all';
   selected(el('compareFilter').children,el('compareFilter').firstElementChild);
 }
@@ -224,15 +227,19 @@ function sameCard(a,b) {
       return a[key] && b[key] ? a[key]===b[key] : a[side] && a[side]===b[side];
     });
 }
+const age = s => {
+  const t = String(s).replace(' ','T');
+  return Date.now() - Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(t) ? t : t+'+08:00');
+};
+const fresh = s => age(s)>=-300000 && age(s)<=7200000;
+const validPrices = sp => Array.isArray(sp) && sp.length===3 && sp.every(n=>Number.isFinite(n) && n>1);
 function displayCards(book, backup) {
-  const now = Date.now();
-  const age = s => now - Date.parse(String(s).replace(' ','T').slice(0,23)+'+08:00');
-  const fresh = s => age(s)>=-300000 && age(s)<=7200000;
   const rows = new Map(), withheld = new Set(backup?.withheld || []);
   for (const r of book.rows || []) {
     const id = String(r.id);
-    const hold = r.status==='待确认' || (r.status==='未开赛' && withheld.has(id) && !r.liveHad);
-    const stale = r.status==='未开赛' && (r.sp?.length || r.single!=null) && !fresh(r.hadSeen);
+    const hold = r.status==='待确认' || r.liveSuspended ||
+      (r.status==='未开赛' && (r.hadBlocked || withheld.has(id)) && !r.liveHad);
+    const stale = r.status==='未开赛' && (r.sp?.length || r.single!=null) && !fresh(r.spSeen || r.hadSeen);
     rows.set(id,hold || stale ? {...r,sp:[],single:null,withheld:hold,expired:!hold} : r);
   }
   for (const b of backup?.rows || []) {
@@ -242,14 +249,51 @@ function displayCards(book, backup) {
       rows.set(id,{...r,unlink:true});
       continue;
     }
-    if (b.status!=='未开赛' || !(age(b.start)<0) || book.closed?.has(id) || (r && r.status!=='未开赛')) continue;
-    if (r && !r.withheld && fresh(r.hadSeen) && (r.liveHad || !fresh(b.observed) || age(r.hadSeen)<=age(b.observed))) continue;
+    if (r?.liveSuspended || r?.hadBlocked || b.status!=='未开赛' || !(age(b.start)<0) || book.closed?.has(id) || (r && r.status!=='未开赛')) continue;
+    const seen = r?.spSeen || r?.hadSeen;
+    if (r && !r.withheld && fresh(seen) && (r.liveHad || !fresh(b.observed) || age(seen)<=age(b.observed))) continue;
     const current = fresh(b.observed);
     const sp = current && b.sp?.length===3 && b.sp.every(v=>Number.isFinite(v) && v>1) ? b.sp : [];
     const single = current && [0,1].includes(b.single) ? b.single : null;
     rows.set(id,{...r,...b,sp,single,spUpdated:'',hadSeen:'',withheld:false,expired:!current,backup:backup.source});
   }
   return rows;
+}
+// Current quote availability is distinct from whichever quote a locked model used.
+function currentMarket(g,r) {
+  const saved = g.market;
+  if (g.comparison?.stage==='void' || r?.withheld || r?.unlink ||
+      (r && (r.status!=='未开赛' || r.start!==g.start)) || ((g.officialId || g.backupId) && !cardId(g)))
+    return {status:'verify'};
+  const observed = r?.backup ? r.observed : r?.spSeen || r?.hadSeen;
+  if (r?.liveHad && fresh(observed) && validPrices(r.sp)) {
+    const changed = saved?.status!=='quoted' || !validPrices(saved.sp) || r.sp.some((v,i)=>v!==saved.sp[i]);
+    return {status:'quoted',source:'official',observed,sp:r.sp,single:r.single,changed};
+  }
+  if (saved?.status==='verify') return {status:'verify'};
+  if (saved?.status==='quoted')
+    return fresh(saved.observed) && validPrices(saved.sp) ? saved : {status:'verify'};
+  if (fresh(observed) && validPrices(r?.sp))
+    return {status:'quoted',source:r.backup ? 'backup':'official',observed,sp:r.sp,single:r.single,
+      changed:!!saved || g.comparison?.kind==='local'};
+  if (r?.expired || r?.liveSelling || r?.sp?.length || r?.single!=null) return {status:'verify'};
+  return {status:r || saved?.status==='pending' ? 'pending':'unlisted'};
+}
+function coverage(counts) {
+  for (const b of el('marketFilter').children) b.querySelector('b').textContent = counts[b.dataset.market];
+  const note = {all:'赛程包括未来多轮，竞彩按场次公布赔率。',quoted:'已有非让球胜平负报价，实际销售以中国体彩为准。',
+    pending:'已有竞彩编号，暂未收到胜平负报价。',unlisted:'当前竞彩清单未列出这些比赛，后续不一定开售。',
+    verify:'报价过期、资料不全或场次有变，等待下次同步核对。'};
+  el('coverageNote').textContent = note[marketMode]+' 有新报价后，云端会更新 V5.2 试算。';
+}
+function fixtureQuote(market) {
+  if (market.status!=='quoted') {
+    const status = {pending:'已编号 · 待报价',unlisted:'暂未列入竞彩',verify:'待核验 · 报价或场次需更新'};
+    return '<div class="card-market"><small>'+status[market.status]+'</small></div>';
+  }
+  const origin = sources[market.source]+' · '+stamp(market.observed).slice(5)+' 采集';
+  return '<div class="card-market"><small>'+esc(origin)+(market.single==null ? ' · 单关待核':'')+
+    '</small>'+sp(market)+(market.changed ? '<small class="market-note">官网报价已变，等待云端重算</small>':'')+'</div>';
 }
 function marketNote(r) {
   if (r?.withheld) return '<small class="market-note">赔率与单关暂停展示</small>';
@@ -327,18 +371,31 @@ function comparisonCard(g) {
   const c = g.comparison, actual = graded(c);
   const heading = '<div class="duo-meta"><span>'+stages[c.stage]+'</span><small>'+
     sources[c.kind]+' · '+officialModel(g)+' 正式</small></div>';
-  const rows = models(c).map(([name,m])=>{
+  const renderSide = (name,m,snapshot) => {
     const top = pick(m);
     const values = m.p.map((p,i)=>'<span class="'+(i===top ? 'leading':'')+'">'+precise(p)+'</span>').join('');
     const verdicts = actual ? '<div class="duo-verdict"><span>'+labels[top]+' '+verdict(top===result(actual))+
       '</span><span>首选比分 '+verdict(firstScore(m)===actual.h+'-'+actual.a)+'</span></div>' : '';
     return '<div class="duo-side"><div class="duo-row"><b>'+name+'</b>'+values+'<b>'+esc(firstScore(m))+
       '</b></div><div class="bar">'+m.p.map(p=>'<span style="flex:'+Number(p)+'"></span>').join('')+
-      '</div>'+verdicts+'<div class="duo-alerts">'+alertLabel(c,m,'draw')+alertLabel(c,m,'upset')+'</div></div>';
-  }).join('');
+      '</div>'+verdicts+'<div class="duo-alerts">'+alertLabel(snapshot,m,'draw')+alertLabel(snapshot,m,'upset')+'</div></div>';
+  };
+  const rows = models(c).map(([name,model])=>renderSide(name,model,c)).join('');
+  const latest = c.stage==='locked' && g.latest52;
+  const revised = latest ? '<div class="duo-latest"><small>赔率更新后试算 · '+esc(stamp(latest.sampled).slice(5))+' · 不计复盘</small>'+
+    renderSide('V5.2',latest.v52,latest)+'</div>' : '';
   return '<div class="duo">'+heading+
     '<div class="duo-row duo-legend"><span>模型</span><span>主胜</span><span>平局</span><span>客胜</span><span>首选比分</span></div>'+
-    rows+'</div>';
+    rows+revised+'</div>';
+}
+function revisedPanel(c) {
+  const m = c.v52;
+  const scores = m.scores.map(([score,p])=>'<span><b>'+esc(score)+'</b> '+precise(p)+'</span>').join('');
+  return '<section class="duo-latest"><h3>V5.2 赔率更新后试算</h3><small>'+
+    esc(sources[c.kind])+' · '+esc(stamp(c.sampled))+' 试算 · 不计复盘</small>'+
+    '<div class="line odds">'+labels.map((name,i)=>'<span>'+name+'<b>'+precise(m.p[i])+'</b></span>').join('')+'</div>'+
+    '<div class="duo-alerts">'+alertLabel(c,m,'draw')+alertLabel(c,m,'upset')+'</div>'+
+    '<div class="latest-scores">'+scores+'</div><small>赛后只核对下方的锁定记录。</small></section>';
 }
 function comparisonPanel(g) {
   const c = g.comparison, actual = graded(c);
@@ -365,7 +422,8 @@ function comparisonPanel(g) {
   const status = c.stage==='void' ? '比赛信息变动，本场不评分。' :
     c.stage==='preview' ? '试算随赛前数据更新，尚未锁定。' :
     c.paired ? '两版同步锁定，赛果经体彩核对后计入升级评估。' : '仅作补充对照，不计入升级评估。';
-  return '<section class="duo-panel"><h3>V2 与 V5.2 对比<span>'+stages[c.stage]+'</span></h3>'+
+  return (c.stage==='locked' && g.latest52 ? revisedPanel(g.latest52) : '')+
+    '<section class="duo-panel"><h3>V2 与 V5.2 对比<span>'+stages[c.stage]+'</span></h3>'+
     (actual ? line(c.stage==='provisional' ? '联赛比分 · 待体彩核对' : '实际赛果',actual.h+'–'+actual.a+' · '+labels[result(actual)]) : '')+
     '<p>'+difference+'</p><table aria-label="双模型赛前预测"><thead><tr><th>预测项目</th>'+
     pair.map(([name])=>'<th scope="col">'+name+(officialModel(g)===name ? ' · 正式':'')+'</th>').join('')+
@@ -381,12 +439,12 @@ function comparisonPanel(g) {
 function item(m,i) {
   const g = m.game, r = m.row;
   const link = ' data-id="'+i+'"';
-  const code = r ? esc(r.code)+(r.single===1 ? '<span class="single">单关</span>' : '') : '';
+  const code = r ? esc(r.code)+((m.market || r).single===1 ? '<span class="single">单关</span>' : '') : '';
   const time = actualTime(m,true);
   if (page===FIXTURES || (page===REVIEW && g.comparison)) return '<button class="card'+(g.comparison ? ' compare-card':'')+'"'+link+'><div class="line">'+tag(g.league)+
     '<small>'+code+' '+esc(time)+' ↗</small></div>'+teams(m)+
     (g.comparison ? comparisonCard(g) : distribution(g)+'<small>本场暂无双模型预测</small>')+
-    (page===FIXTURES && (r?.backup || r?.expired || r?.withheld) ? '<div class="card-market"><small>竞彩胜平负 · 固定奖金</small>'+sp(r)+marketNote(r)+'</div>' : '')+'</button>';
+    (page===FIXTURES ? fixtureQuote(m.market) : '')+'</button>';
   const unconfirmed = r && r.h==null && data.provisional?.[r.id];
   const score = unconfirmed ? Number(unconfirmed.h)+' : '+Number(unconfirmed.a) :
     (g.h == null ? 'VS' : Number(g.h)+' : '+Number(g.a));
@@ -476,19 +534,22 @@ function modelPanel(g, review) {
 function matchPanel(m) {
   const r = m.row;
   const related = m.game.p ? m.game : predictions.get(String(r?.id));
-  const heading = [m.game.league, r?.code, r?.single===1 ? '单关' : '', r?.issue && '编号日 '+issueCode(r.issue)].filter(Boolean).map(esc).join(' · ');
-  const quote = sp(r);
+  const market = related && isPregame(m) ? currentMarket(related,r) : null;
+  const heading = [m.game.league, r?.code, (market || r)?.single===1 ? '单关' : '', r?.issue && '编号日 '+issueCode(r.issue)].filter(Boolean).map(esc).join(' · ');
+  const quote = market ? '' : sp(r);
   const pending = r && r.h==null && data.provisional?.[r.id];
   return '<small>'+heading+'</small>'+teams(m)+
     line(m.start ? '北京时间' : '比赛日期',actualTime(m))+
     (pending ? line('联赛比分 · 待体彩确认',pending.h+' : '+pending.a) : '')+
     (r?.startSource==='历史赛程换算' ? '<small>开球时间由历史赛程换算</small>' : '')+
     (r?.ht ? line('半场比分',r.ht) : '')+
+    (market ? fixtureQuote(market) : '')+
     (related?.comparison ? comparisonPanel(related) : '')+
     (quote ? '<h3>竞彩胜平负 · 固定奖金</h3>'+quote+
       (r.spUpdated ? '<small>报价时间 '+esc(stamp(r.spUpdated))+'</small>' : '') : '')+
-    marketNote(r)+
-    (r?.backup && r.single!=null ? line('胜平负单关',r.single===1 ? '开放' : '未开放') : '')+
+    (market ? '' : marketNote(r))+
+    (market?.status==='quoted' || (!market && r?.backup && r.single!=null) ?
+      line('胜平负单关标记',(market || r).single==null ? '待核' : (market || r).single===1 ? '是' : '否') : '')+
     (r ? '<a class="official" href="'+officialURL(r.id)+'" target="_blank" rel="noopener noreferrer">中国体彩网 · 赛事详情 ↗</a>' : '')+
     matchup(m)+modelPanel(related,page===REVIEW || related?.h!=null);
 }
@@ -545,7 +606,11 @@ function render(size=36) {
   if (jc && book.warning && (!book.confirmed || snapshots.length))
     warnings.push('体彩快照 · '+(snapshots.join(' · ') || stamp(book.updated)));
   if (jc || page===FIXTURES) {
+    if (book.salePaused) warnings.push('官网提示当前暂停销售，已公布的赔率仍可查看。');
     const rows = [...cards.values()].filter(r=>(jc || predictions.has(String(r.id))) && (!league || r.league===league));
+    if (page===FIXTURES && [...cards.values()].some(r=>r.liveHad && !predictions.has(String(r.id)) &&
+        Object.hasOwn(data.tables || {},r.league) && r.start>chinaNow()))
+      warnings.push('有新报价尚未匹配到联赛赛程，等待云端核对。');
     if (rows.some(r=>r.backup && !r.expired)) {
       const kept = data.backupOdds.status==='保留上次快照' ? '沿用上次采集的' : '使用';
       warnings.push('五大联赛部分场次'+kept+'500彩票网备用赔率和单关标记，采集时间见各场。');
@@ -559,8 +624,10 @@ function render(size=36) {
   el('types').hidden = page!==REVIEW;
   const showCompare = page===FIXTURES || (page===REVIEW && live);
   el('compareFilter').hidden = !showCompare;
+  el('compareFilter').querySelector('[data-mode="quoted"]').hidden = page===FIXTURES;
+  el('coverage').hidden = page!==FIXTURES;
   el('learning').hidden = !model;
-  el('metrics').hidden = board || jc;
+  el('metrics').hidden = board || jc || page===FIXTURES;
   el('venues').hidden = !board;
   el('issues').hidden = !jc;
   el('dateLabel').hidden = el('onlySingle').hidden = board;
@@ -581,14 +648,20 @@ function render(size=36) {
   const single = el('single').checked;
   const today = chinaNow().slice(0,10);
   const source = jc ? [...cards.values()] : page===HISTORY ? data.matches : page===REVIEW ? data.reviews : data.fixtures;
-  const games = [];
+  const games = [], counts={all:0,quoted:0,pending:0,unlisted:0,verify:0};
   for (const g of source) {
     if ((league && g.league!==league) || (jc && g.archive && !date && !q) || (page===REVIEW && Boolean(g.live)!==live)) continue;
-    if (showCompare && !matchesMode(g.comparison)) continue;
+    if (showCompare && !matchesMode(g.comparison) && !(page===FIXTURES && g.comparison?.stage==='locked' && matchesMode(g.latest52))) continue;
     const m = matchInfo(g);
-    if ((date && date!==m.day) || (single && m.row?.single!==1)) continue;
+    if (page===FIXTURES) m.market=currentMarket(g,m.row);
+    if ((date && date!==m.day) || (single && (m.market || m.row)?.single!==1)) continue;
     if (q && ![m.home,m.away,g.home,g.away,m.row?.homeKey,m.row?.awayKey,m.row?.code,m.row?.id,
       m.row?.league,m.issue && issueCode(m.issue)].join(' ').toLowerCase().includes(q)) continue;
+    if (page===FIXTURES) {
+      counts.all++;
+      counts[m.market.status]++;
+      if (marketMode!=='all' && m.market.status!==marketMode) continue;
+    }
     games.push(m);
   }
   const asc = page===FIXTURES;
@@ -619,9 +692,7 @@ function render(size=36) {
     el('context').textContent = '竞彩按编号日分组，其余按北京时间分组。无开球时间时保留原始日期。';
     if (showCompare) el('context').textContent = '竞彩按编号日分组，时间为北京时间。V2 按 V5.2 阈值提示风险，任一版预警即可筛出。点比赛看前三比分。';
     if (page===FIXTURES) {
-      const backtest = data.reviews.filter(g=>!g.live);
-      const hits = backtest.filter(g=>pick(g)===result(g)).length;
-      el('metrics').innerHTML = stats([['当前赛程',games.length],['全部历史赛果',data.matches.length.toLocaleString()],['全联赛回测命中率',backtest.length ? pct(hits/backtest.length) : '—'],['已复盘赛前预测',data.reviews.length-backtest.length]]);
+      coverage(counts);
     } else if (page===HISTORY) {
       el('metrics').innerHTML = stats([['已完赛',games.length],...labels.map((label,i)=>[label,games.filter(m=>result(m.game)===i).length])]);
     } else el('metrics').innerHTML = performance(games.map(m=>m.game),live ? '正式模型已复盘' : '历史回测');
@@ -641,7 +712,7 @@ function render(size=36) {
   });
   const empty = page===REVIEW && live && !data.reviews.some(g=>g.live)
     ? '赛前预测将在赛果同步后自动复盘。可切换到「历史回测」查看模型表现。'
-    : q || league || date || single || compareMode!=='all' ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
+    : q || league || date || single || compareMode!=='all' || marketMode!=='all' ? '当前条件下没有比赛，请调整筛选。' : '暂无比赛记录，可尝试更新数据。';
   const style = asc ? 'grid' : 'table '+(page===REVIEW ? 'reviews' : page===HISTORY ? 'results' : 'schedule');
   el('list').innerHTML = [...groups.values()].map(({m,items,dual})=>sectionTitle(m,items.length)+'<div class="'+(dual?'grid dual-review':style)+'">'+items.join('')+'</div>').join('') ||
     '<div class="empty">'+empty+'</div>';
@@ -712,6 +783,8 @@ function initialView() {
   const params = new URLSearchParams(location.search);
   const index = ['schedule','fixtures','standings','history','review','models'].indexOf(params.get('view'));
   if (index>0) el('pages').children[index].click();
+  if (index===FIXTURES)
+    [...el('marketFilter').children].find(b=>b.dataset.market===params.get('market'))?.click();
   const issue = params.get('issue') || '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(issue)) el('date').value = issue;
 }

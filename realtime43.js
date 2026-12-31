@@ -35,15 +35,19 @@
         row[s+'Key']=old?.[s+'Key']||'';
         if (rank(m[s+'Rank'])) row[s+'Rank']=rank(m[s+'Rank']);
       }
-      const pool = m.poolList?.find(p=>p.poolCode==='HAD');
-      if (pool) {
+      const pools = m.poolList?.filter(p=>p.poolCode==='HAD') || [];
+      const pool = pools[0], states=[m.matchStatus,pool?.poolStatus];
+      if (pools.length>1 || states.some(v=>v && !['Selling','Define'].includes(v))) row.liveSuspended=true;
+      if (states.includes('Selling')) row.liveSelling=true;
+      if (pool && !states.includes('Define') && !row.hadConflict) {
         const single=pool.bettingSingle??(String(pool.cbtValue)==='1' ? pool.cbtSingle : undefined);
         const sp=m.had;
-        if (sp?.goalLine==='' && [0,1,'0','1'].includes(single)) {
+        if (!row.liveSuspended && sp?.goalLine==='') {
           const updated=sp.updateDate+'T'+sp.updateTime, values=[+sp.h,+sp.d,+sp.a];
           if (Number.isFinite(Date.parse(updated+'+08:00')) && updated<=now && updated>=(row.spUpdated || '') &&
               values.every(v=>Number.isFinite(v)&&v>1)) {
-            Object.assign(row,{single:Number(single),sp:values,spUpdated:updated,hadSeen:now,liveHad:true});
+            const flag = [0,1,'0','1'].includes(single) ? Number(single) : null;
+            Object.assign(row,{single:flag,sp:values,spUpdated:updated,spSeen:now,hadSeen:flag==null ? '' : now,liveHad:true});
           }
         }
       }
@@ -119,6 +123,18 @@
       const book=new Map(data.official.rows.map(r=>[r.id,r])), changed=new Set();
       overlay(book,schedule,now);
       overlay(book,odds,now);
+      const config = odds?.vtoolsConfig;
+      data.official.salePaused = ['offLine','onLine'].every(k=>String(config?.[k+'SaleStatus'])==='1' &&
+        /停止销售/.test(config?.[k+'StopMessage'] || ''));
+      // A new issue can appear before cloud inference. Link only a unique
+      // fixture with the same league, kickoff and both teams, never by time alone.
+      const listed = [...book.values()].filter(r=>leagues.has(r.league) && r.status==='未开赛' && r.start>now);
+      for (const g of data.fixtures) {
+        if (g.officialId || g.backupId) continue;
+        const matched = listed.filter(r=>r.start===g.start && r.league===g.league &&
+          sides.every(s=>r[s+'Key'] ? r[s+'Key']===g[s] : r[s]===data.names?.[g[s]]));
+        if (matched.length===1) g.officialId=matched[0].id;
+      }
       // A result can arrive for a fixture previously known only to the fallback feed.
       const closed = new Set();
       for (const m of scores?.matchResult||[]) {
@@ -136,7 +152,7 @@
       data.official.closed=closed;
       data.fixtures=data.fixtures.filter(g=>{
         const id=String(g.officialId ?? g.backupId), r=book.get(id);
-        return !closed.has(id) && (!r || (r.h==null && r.status==='未开赛' && r.start===g.start));
+        return !closed.has(id) && (!r || (r.h==null && !['已取消','已完成'].includes(r.status) && (!r.start || r.start===g.start)));
       });
       const checked = [];
       if (schedule?.matchInfoList) checked.push('赛程');
